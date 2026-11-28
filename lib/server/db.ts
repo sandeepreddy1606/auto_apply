@@ -24,6 +24,7 @@ import { tidyCompanyName } from '@/lib/companies/names'
 import { DATABASE_URL } from './env'
 import { runMigrations } from './migrations'
 import { DB_PATH } from './paths'
+import { currentUserId } from './tenant'
 
 export const IS_PG = /^postgres(ql)?:\/\//.test(DATABASE_URL)
 
@@ -262,17 +263,18 @@ const nowIso = () => new Date().toISOString()
 const toNum = (v: unknown): number => Number(v ?? 0)
 
 // ---------- companies / career-page jobs ----------
+// Every query is scoped to the current user (lib/server/tenant.ts).
 
 export async function addCompany(name: string, careerUrl: string): Promise<Company | null> {
   const id = await insert(
-    'INSERT INTO companies (name, career_url, created_at) VALUES (?, ?, ?)',
-    [tidyCompanyName(name), careerUrl, nowIso()],
+    'INSERT INTO companies (name, career_url, created_at, user_id) VALUES (?, ?, ?, ?)',
+    [tidyCompanyName(name), careerUrl, nowIso(), currentUserId()],
   )
   return getCompany(id)
 }
 
 export async function getCompany(companyId: number): Promise<Company | null> {
-  return (await one('SELECT * FROM companies WHERE id = ?', [companyId])) as Company | null
+  return (await one('SELECT * FROM companies WHERE id = ? AND user_id = ?', [companyId, currentUserId()])) as Company | null
 }
 
 export async function listCompanies(): Promise<Company[]> {
@@ -289,9 +291,9 @@ export async function listCompanies(): Promise<Company[]> {
          WHERE j.company_id = c.id AND s.status != 'cancelled') AS applications,
         (SELECT COUNT(*) FROM apply_sessions s JOIN company_jobs j ON j.id = s.job_id
          WHERE j.company_id = c.id AND s.status = 'submitted') AS submitted
-    FROM companies c ORDER BY ${order}`
+    FROM companies c WHERE c.user_id = ? ORDER BY ${order}`
   // Postgres COUNT(*) comes back as a bigint string; normalize so the UI can do arithmetic.
-  return (await all(sql)).map((r) => ({
+  return (await all(sql, [currentUserId()])).map((r) => ({
     ...r,
     active_jobs: toNum(r.active_jobs),
     matched_jobs: toNum(r.matched_jobs),
@@ -307,8 +309,8 @@ export async function listCompanies(): Promise<Company[]> {
 export async function companyApplicationCount(companyId: number): Promise<number> {
   return toNum(
     (await one(
-      "SELECT COUNT(*) AS n FROM apply_sessions s JOIN company_jobs j ON j.id = s.job_id WHERE j.company_id = ? AND s.status != 'cancelled'",
-      [companyId],
+      "SELECT COUNT(*) AS n FROM apply_sessions s JOIN company_jobs j ON j.id = s.job_id WHERE j.company_id = ? AND j.user_id = ? AND s.status != 'cancelled'",
+      [companyId, currentUserId()],
     ))?.n,
   )
 }
@@ -319,17 +321,19 @@ export async function updateCompany(
 ): Promise<Company | null> {
   if (Object.keys(fields).length === 0) return getCompany(companyId)
   const sets = Object.keys(fields).map((k) => `${k} = ?`).join(', ')
-  await run(`UPDATE companies SET ${sets} WHERE id = ?`, [
+  await run(`UPDATE companies SET ${sets} WHERE id = ? AND user_id = ?`, [
     ...(Object.values(fields) as Param[]),
     companyId,
+    currentUserId(),
   ])
   return getCompany(companyId)
 }
 
 export async function deleteCompany(companyId: number): Promise<void> {
+  const uid = currentUserId()
   await tx(async (b) => {
-    await b.run('DELETE FROM company_jobs WHERE company_id = ?', [companyId])
-    await b.run('DELETE FROM companies WHERE id = ?', [companyId])
+    await b.run('DELETE FROM company_jobs WHERE company_id = ? AND user_id = ?', [companyId, uid])
+    await b.run('DELETE FROM companies WHERE id = ? AND user_id = ?', [companyId, uid])
   })
 }
 
@@ -382,6 +386,9 @@ export async function syncCompanyJobs(
   opts: SyncOptions = {},
 ): Promise<SyncResult> {
   const now = nowIso()
+  const uid = currentUserId()
+  // Only the owner's company can be synced; anything else is a no-op.
+  if (!(await getCompany(companyId))) return { found: 0, new: 0, matched: 0, gone: 0, new_ids: [], needs_jd_ids: [] }
   return tx(async (b) => {
     let created = 0
     let matched = 0
@@ -420,11 +427,11 @@ export async function syncCompanyJobs(
           'INSERT INTO company_jobs (company_id, url, title, location, matched, ' +
             'match_reason, first_seen_at, last_seen_at, active, state, description_html, ' +
             'description_text, jd_fetched_at, posted_at, ats_job_id, apply_url, match_score, ' +
-            "match_breakdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?, ?, ?, ?, ?, ?, ?)",
+            "match_breakdown, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             companyId, j.url, j.title, j.location, j.matched ? 1 : 0, j.match_reason, now, now,
             desc, text, text ? now : null, j.posted_at ?? null, j.ats_job_id ?? null,
-            j.apply_url ?? null, j.match_score ?? null, j.match_breakdown ?? null,
+            j.apply_url ?? null, j.match_score ?? null, j.match_breakdown ?? null, uid,
           ],
         )
         created += 1
@@ -467,8 +474,8 @@ export async function listCompanyJobs(opts: {
   let sql =
     'SELECT j.*, c.name AS company_name FROM company_jobs j ' +
     'JOIN companies c ON c.id = j.company_id'
-  const where: string[] = []
-  const params: Param[] = []
+  const where: string[] = ['j.user_id = ?']
+  const params: Param[] = [currentUserId()]
   if (view === 'everything') {
     // Active postings, plus any the user has acted on (applied/dismissed) so
     // that history survives a rescan that deactivates a vanished posting.
@@ -506,53 +513,57 @@ export async function listCompanyJobs(opts: {
 /** One job added by hand (a link you found), outside any scan. Returns its id. */
 export async function insertCompanyJob(fields: { companyId: number; url: string; title: string; location: string | null; postedAt?: string | null }): Promise<number> {
   const now = nowIso()
+  if (!(await getCompany(fields.companyId))) throw new Error('That company isn’t on your list.')
   return insert(
-    'INSERT INTO company_jobs (company_id, url, title, location, matched, match_reason, first_seen_at, last_seen_at, active, state, posted_at) ' +
-      "VALUES (?, ?, ?, ?, 0, NULL, ?, ?, 1, 'new', ?)",
-    [fields.companyId, fields.url, fields.title.slice(0, 200), fields.location, now, now, fields.postedAt ?? null],
+    'INSERT INTO company_jobs (company_id, url, title, location, matched, match_reason, first_seen_at, last_seen_at, active, state, posted_at, user_id) ' +
+      "VALUES (?, ?, ?, ?, 0, NULL, ?, ?, 1, 'new', ?, ?)",
+    [fields.companyId, fields.url, fields.title.slice(0, 200), fields.location, now, now, fields.postedAt ?? null, currentUserId()],
   )
 }
 
 export async function findCompanyJobByUrl(url: string): Promise<{ id: number } | null> {
-  const r = await one('SELECT id FROM company_jobs WHERE url = ? ORDER BY id DESC LIMIT 1', [url])
+  const r = await one('SELECT id FROM company_jobs WHERE url = ? AND user_id = ? ORDER BY id DESC LIMIT 1', [url, currentUserId()])
   return r ? { id: Number(r.id) } : null
 }
 
 export async function getCompanyJob(jobId: number): Promise<CompanyJob | null> {
-  return (await one('SELECT * FROM company_jobs WHERE id = ?', [jobId])) as CompanyJob | null
+  return (await one('SELECT * FROM company_jobs WHERE id = ? AND user_id = ?', [jobId, currentUserId()])) as CompanyJob | null
 }
 
 export async function setCompanyJobState(
   jobId: number,
   state: JobState,
 ): Promise<CompanyJob | null> {
-  await run('UPDATE company_jobs SET state = ? WHERE id = ?', [state, jobId])
+  await run('UPDATE company_jobs SET state = ? WHERE id = ? AND user_id = ?', [state, jobId, currentUserId()])
   return getCompanyJob(jobId)
 }
 
 export async function markCompanyJobsSeen(): Promise<number> {
-  return run("UPDATE company_jobs SET state = 'seen' WHERE state = 'new'")
+  return run("UPDATE company_jobs SET state = 'seen' WHERE state = 'new' AND user_id = ?", [currentUserId()])
 }
 
 /** One posting = one company + title; the same job listed in several cities counts once (as in the Jobs list). */
 const POSTING = "CAST(company_id AS TEXT) || '|' || lower(title)"
 
 export async function companyJobsSummary(): Promise<CompanyJobsSummary> {
+  const uid = currentUserId()
   const newMatched = toNum(
     (
       await one(
-        `SELECT COUNT(DISTINCT ${POSTING}) AS n FROM company_jobs WHERE active = 1 AND matched = 1 AND state = 'new'`,
+        `SELECT COUNT(DISTINCT ${POSTING}) AS n FROM company_jobs WHERE user_id = ? AND active = 1 AND matched = 1 AND state = 'new'`,
+        [uid],
       )
     )?.n,
   )
   const totalMatched = toNum(
     (
       await one(
-        `SELECT COUNT(DISTINCT ${POSTING}) AS n FROM company_jobs WHERE active = 1 AND matched = 1 AND state != 'dismissed'`,
+        `SELECT COUNT(DISTINCT ${POSTING}) AS n FROM company_jobs WHERE user_id = ? AND active = 1 AND matched = 1 AND state != 'dismissed'`,
+        [uid],
       )
     )?.n,
   )
-  const companies = toNum((await one('SELECT COUNT(*) AS n FROM companies'))?.n)
+  const companies = toNum((await one('SELECT COUNT(*) AS n FROM companies WHERE user_id = ?', [uid]))?.n)
   return { new_matched: newMatched, total_matched: totalMatched, companies }
 }
 

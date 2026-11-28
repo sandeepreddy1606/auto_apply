@@ -18,6 +18,7 @@ import path from 'node:path'
 
 import { DATA_DIR } from '@/lib/server/paths'
 import * as settingsStore from '@/lib/server/settings'
+import { LOCAL_USER_ID, currentUserId } from '@/lib/server/tenant'
 
 export type BrowserKind = 'chromium' | 'chrome'
 
@@ -25,8 +26,14 @@ export function browserKind(): BrowserKind {
   return settingsStore.load().apply_automation.browser === 'chrome' && chromeExecutable() ? 'chrome' : 'chromium'
 }
 
+/**
+ * The current user's automation profile (their job-site logins and cookies).
+ * The owner keeps data/browser-profile; other accounts get their own folder.
+ */
 export function profileDir(kind: BrowserKind = browserKind()): string {
-  return path.join(DATA_DIR, kind === 'chrome' ? 'browser-profile-chrome' : 'browser-profile')
+  const name = kind === 'chrome' ? 'browser-profile-chrome' : 'browser-profile'
+  const uid = currentUserId()
+  return uid === LOCAL_USER_ID ? path.join(DATA_DIR, name) : path.join(DATA_DIR, 'users', String(uid), name)
 }
 
 /** The installed Google Chrome, or null. */

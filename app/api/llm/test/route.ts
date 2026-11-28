@@ -1,6 +1,6 @@
 import { providerStatus } from '@/lib/llm/provider'
 import { handler, json } from '@/lib/server/http'
-import { kvSet } from '@/lib/tasks/queue'
+import { kvSetSystem as kvSet } from '@/lib/tasks/queue'
 
 export const dynamic = 'force-dynamic'
 

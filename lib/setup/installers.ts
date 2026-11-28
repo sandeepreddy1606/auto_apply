@@ -8,7 +8,7 @@
 import path from 'node:path'
 
 import { ROOT_DIR } from '@/lib/server/paths'
-import { kvSet } from '@/lib/tasks/queue'
+import { kvSetSystem as kvSet } from '@/lib/tasks/queue'
 
 import { findTool, refreshTools, runTool } from './tools'
 

@@ -9,11 +9,14 @@
  * reclaimed after LOCK_TIMEOUT_MS.
  */
 import { parseJson, sql } from '@/lib/server/db'
+import { currentUserId, maybeUserId } from '@/lib/server/tenant'
 
 export type Lane = 'browser' | 'llm' | 'default'
 
 export interface Task<P = Record<string, unknown>> {
   id: number
+  /** The user the task runs for; the worker acts as them (null = server task). */
+  user_id: number | null
   type: string
   lane: Lane
   payload: P
@@ -37,6 +40,7 @@ export function laneFor(type: string): Lane {
 function hydrate(r: Record<string, unknown>): Task {
   return {
     id: Number(r.id),
+    user_id: r.user_id == null ? null : Number(r.user_id),
     type: String(r.type),
     lane: String(r.lane) as Lane,
     payload: parseJson<Record<string, unknown>>(r.payload) ?? {},
@@ -58,22 +62,28 @@ export interface EnqueueOpts {
   maxAttempts?: number
 }
 
+/**
+ * Queue a task for the current user (the worker will act as them). Server
+ * maintenance tasks, queued from system code, carry no user.
+ */
 export async function enqueue(
   type: string,
   payload: Record<string, unknown> = {},
   opts: EnqueueOpts = {},
 ): Promise<number> {
+  const uid = maybeUserId()
   if (opts.dedupeKey) {
     const existing = await sql.one(
-      "SELECT id FROM tasks WHERE dedupe_key = ? AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1",
-      [opts.dedupeKey],
+      "SELECT id FROM tasks WHERE dedupe_key = ? AND status IN ('queued', 'running') AND " +
+        (uid == null ? 'user_id IS NULL' : 'user_id = ?') + ' ORDER BY id DESC LIMIT 1',
+      uid == null ? [opts.dedupeKey] : [opts.dedupeKey, uid],
     )
     if (existing) return Number(existing.id)
   }
   const now = new Date()
   return sql.insert(
-    'INSERT INTO tasks (type, lane, payload, status, dedupe_key, run_after, attempts, max_attempts, created_at, updated_at) ' +
-      "VALUES (?, ?, ?, 'queued', ?, ?, 0, ?, ?, ?)",
+    'INSERT INTO tasks (type, lane, payload, status, dedupe_key, run_after, attempts, max_attempts, created_at, updated_at, user_id) ' +
+      "VALUES (?, ?, ?, 'queued', ?, ?, 0, ?, ?, ?, ?)",
     [
       type,
       opts.lane ?? laneFor(type),
@@ -83,6 +93,7 @@ export async function enqueue(
       opts.maxAttempts ?? (laneFor(type) === 'browser' ? 1 : 3),
       now.toISOString(),
       now.toISOString(),
+      uid,
     ],
   )
 }
@@ -150,8 +161,9 @@ export async function requeueOrphans(): Promise<number> {
   )
 }
 
+/** One of the current user's tasks. */
 export async function getTask(id: number): Promise<Task | null> {
-  const r = await sql.one('SELECT * FROM tasks WHERE id = ?', [id])
+  const r = await sql.one('SELECT * FROM tasks WHERE id = ? AND user_id = ?', [id, currentUserId()])
   return r ? hydrate(r) : null
 }
 
@@ -166,9 +178,21 @@ export async function prune(days = 7): Promise<number> {
   return sql.run("DELETE FROM tasks WHERE status IN ('done', 'failed') AND updated_at < ?", [cutoff])
 }
 
-// ---------- small key/value store (worker heartbeat etc.) ----------
+// ---------- small key/value store ----------
+// kvGet/kvSet are per user: the key is stored as `u<id>:<key>`. Server state
+// (worker heartbeat, installs, AI stats) uses kvGetSystem/kvSetSystem.
+
+const userKey = (k: string): string => `u${currentUserId()}:${k}`
 
 export async function kvSet(k: string, v: unknown): Promise<void> {
+  await kvSetSystem(userKey(k), v)
+}
+
+export async function kvGet<T>(k: string): Promise<{ value: T | null; updated_at: string } | null> {
+  return kvGetSystem<T>(userKey(k))
+}
+
+export async function kvSetSystem(k: string, v: unknown): Promise<void> {
   const now = new Date().toISOString()
   const val = JSON.stringify(v)
   if (sql.IS_PG) {
@@ -181,7 +205,7 @@ export async function kvSet(k: string, v: unknown): Promise<void> {
   }
 }
 
-export async function kvGet<T>(k: string): Promise<{ value: T | null; updated_at: string } | null> {
+export async function kvGetSystem<T>(k: string): Promise<{ value: T | null; updated_at: string } | null> {
   const r = await sql.one('SELECT v, updated_at FROM kv WHERE k = ?', [k])
   return r ? { value: parseJson<T>(r.v), updated_at: String(r.updated_at) } : null
 }

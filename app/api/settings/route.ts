@@ -1,7 +1,8 @@
 import type { Settings } from '@/lib/types'
 
-import { handler, json, pick, readJson } from '@/lib/server/http'
+import { HttpError, handler, json, pick, readJson } from '@/lib/server/http'
 import * as settingsStore from '@/lib/server/settings'
+import { LOCAL_USER_ID, currentUserId } from '@/lib/server/tenant'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,6 +24,8 @@ export const GET = handler(async () => json(masked(settingsStore.load())))
 
 export const PUT = handler(async (req: Request) => {
   const payload = pick<Partial<Settings>>(await readJson(req), SECTIONS)
+  // The AI provider is the server's, shared by every account.
+  if (payload.ai && currentUserId() !== LOCAL_USER_ID) throw new HttpError(403, 'Only the account owner can change the AI settings.')
   // An unchanged mask means "keep the stored key".
   if (payload.ai && payload.ai.api_key === MASK) {
     payload.ai = { ...payload.ai, api_key: settingsStore.load().ai.api_key }

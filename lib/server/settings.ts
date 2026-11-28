@@ -1,9 +1,26 @@
-/** JSON-file settings store (profile, job preferences, answers, resume, AI, browser, SMTP). */
+/**
+ * JSON-file settings store (profile, job preferences, answers, resume, AI, browser, SMTP).
+ *
+ * Settings are per user: the owner (user 1) keeps data/settings.json, every
+ * other account has data/users/<id>/settings.json. The `ai` section is the
+ * server's (which provider, timeouts), lives in data/settings.json for
+ * everyone, and only the owner can change it.
+ */
 import fs from 'node:fs'
+import path from 'node:path'
 
 import type { AiConfig, JobPrefs, ResumePrefs, Settings } from '@/lib/types'
 
-import { SETTINGS_PATH } from './paths'
+import { DATA_DIR, SETTINGS_PATH } from './paths'
+import { LOCAL_USER_ID, currentUserId, runAs } from './tenant'
+
+/** Sections that belong to the server, not to a user. */
+export const SERVER_SECTIONS = ['ai'] as const
+
+/** Where the current user's settings live. */
+export function settingsPathFor(userId: number): string {
+  return userId === LOCAL_USER_ID ? SETTINGS_PATH : path.join(DATA_DIR, 'users', String(userId), 'settings.json')
+}
 
 export const DEFAULTS: Settings = {
   profile: {
@@ -246,25 +263,40 @@ export function writeAtomic(path: string, text: string): void {
   fs.renameSync(tmp, path)
 }
 
-export function load(): Settings {
-  let saved: Json = {}
-  if (fs.existsSync(SETTINGS_PATH)) {
-    try {
-      saved = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8')) as Json
-    } catch (e) {
-      if (e instanceof SyntaxError) {
-        // Corrupt file — keep a copy for recovery instead of silently
-        // overwriting it with defaults on the next save.
-        try {
-          fs.renameSync(SETTINGS_PATH, `${SETTINGS_PATH}.corrupt`)
-        } catch {
-          /* best effort */
-        }
+function readFile(file: string): Json {
+  if (!fs.existsSync(file)) return {}
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf-8')) as Json
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      // Corrupt file — keep a copy for recovery instead of silently
+      // overwriting it with defaults on the next save.
+      try {
+        fs.renameSync(file, `${file}.corrupt`)
+      } catch {
+        /* best effort */
       }
-      saved = {}
     }
+    return {}
   }
-  return deepMerge(DEFAULTS as unknown as Json, saved) as unknown as Settings
+}
+
+/** The server's own sections (AI provider), readable from any context. */
+export function loadServer(): Pick<Settings, 'ai'> {
+  const root = readFile(SETTINGS_PATH)
+  return deepMerge({ ai: DEFAULTS.ai } as unknown as Json, { ai: root.ai ?? {} } as Json) as unknown as Pick<Settings, 'ai'>
+}
+
+/** The owner's settings (server-level things such as the SMTP used for password resets). */
+export function loadOwner(): Settings {
+  return runAs(LOCAL_USER_ID, load)
+}
+
+/** The current user's settings, with the server sections filled in. */
+export function load(): Settings {
+  const saved = readFile(settingsPathFor(currentUserId()))
+  for (const k of SERVER_SECTIONS) delete saved[k]
+  return deepMerge(DEFAULTS as unknown as Json, { ...saved, ...loadServer() } as Json) as unknown as Settings
 }
 
 /** Normalize values so bad input can't break sending later. */
@@ -305,6 +337,20 @@ export function save(patch: Partial<Settings>): Settings {
   const merged = sanitize(
     deepMerge(load() as unknown as Json, patch as Json) as unknown as Settings,
   )
-  writeAtomic(SETTINGS_PATH, JSON.stringify(merged, null, 2))
+  const uid = currentUserId()
+  const file = settingsPathFor(uid)
+  const mine = { ...(merged as unknown as Json) }
+  const server = readFile(SETTINGS_PATH)
+  for (const k of SERVER_SECTIONS) {
+    if (k in (patch as Json)) server[k] = mine[k]
+    if (file !== SETTINGS_PATH) delete mine[k]
+  }
+  if (file === SETTINGS_PATH) {
+    writeAtomic(file, JSON.stringify(mine, null, 2))
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    writeAtomic(file, JSON.stringify(mine, null, 2))
+    if (SERVER_SECTIONS.some((k) => k in (patch as Json))) writeAtomic(SETTINGS_PATH, JSON.stringify(server, null, 2))
+  }
   return merged
 }

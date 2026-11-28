@@ -13,6 +13,7 @@
 import * as db from '@/lib/server/db'
 import { sql } from '@/lib/server/db'
 import * as settingsStore from '@/lib/server/settings'
+import { currentUserId } from '@/lib/server/tenant'
 import { enqueue } from '@/lib/tasks/queue'
 
 const MIN = 60_000
@@ -31,25 +32,26 @@ export function backoffMs(intervalMin: number, failCount: number, rateLimited: b
 /** Queue a scan for one company (deduplicated). Returns the task id. */
 export async function queueScan(companyId: number): Promise<number> {
   const task = await enqueue('companies.scan', { company_id: companyId }, { dedupeKey: `scan:${companyId}`, maxAttempts: 1 })
-  await sql.run("UPDATE companies SET scan_state = 'queued' WHERE id = ? AND (scan_state IS NULL OR scan_state != 'scanning')", [companyId])
+  await sql.run("UPDATE companies SET scan_state = 'queued' WHERE id = ? AND user_id = ? AND (scan_state IS NULL OR scan_state != 'scanning')", [companyId, currentUserId()])
   return task
 }
 
 /** A scan_state left behind by a worker that stopped mid-scan. */
 async function clearStaleStates(): Promise<void> {
-  const rows = await sql.all('SELECT id FROM companies WHERE scan_state IS NOT NULL')
+  const uid = currentUserId()
+  const rows = await sql.all('SELECT id FROM companies WHERE scan_state IS NOT NULL AND user_id = ?', [uid])
   for (const r of rows) {
-    const live = await sql.one("SELECT id FROM tasks WHERE dedupe_key = ? AND status IN ('queued', 'running') LIMIT 1", [`scan:${Number(r.id)}`])
-    if (!live) await sql.run('UPDATE companies SET scan_state = NULL WHERE id = ?', [Number(r.id)])
+    const live = await sql.one("SELECT id FROM tasks WHERE dedupe_key = ? AND user_id = ? AND status IN ('queued', 'running') LIMIT 1", [`scan:${Number(r.id)}`, uid])
+    if (!live) await sql.run('UPDATE companies SET scan_state = NULL WHERE id = ? AND user_id = ?', [Number(r.id), uid])
   }
 }
 
-/** Queue every company whose scan is due. Called every few minutes by the web server. */
+/** Queue the current user's companies whose scan is due. The web server calls it for each user every few minutes. */
 export async function queueDueScans(now = Date.now()): Promise<number[]> {
   await clearStaleStates()
   if (settingsStore.load().companies?.auto_scan === false) return []
   const every = intervalMinutes() * MIN
-  const rows = await sql.all('SELECT id, last_scanned_at, next_scan_at FROM companies WHERE COALESCE(paused, 0) = 0 AND scan_state IS NULL')
+  const rows = await sql.all('SELECT id, last_scanned_at, next_scan_at FROM companies WHERE user_id = ? AND COALESCE(paused, 0) = 0 AND scan_state IS NULL', [currentUserId()])
   const due: number[] = []
   for (const r of rows) {
     const next = r.next_scan_at ? Date.parse(String(r.next_scan_at)) : r.last_scanned_at ? Date.parse(String(r.last_scanned_at)) + every : 0

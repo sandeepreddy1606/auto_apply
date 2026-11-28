@@ -19,7 +19,8 @@ import path from 'node:path'
 import { closeAll, reapIdle } from '@/lib/apply/browser'
 import { recoverInterrupted } from '@/lib/apply/sessions'
 import { HANDLERS } from '@/lib/tasks/handlers'
-import { claim, complete, fail, kvSet, prune, reclaimStuck, requeueOrphans } from '@/lib/tasks/queue'
+import { runAs, runAsSystem } from '@/lib/server/tenant'
+import { claim, complete, fail, kvSetSystem as kvSet, prune, reclaimStuck, requeueOrphans } from '@/lib/tasks/queue'
 import type { Lane, Task } from '@/lib/tasks/queue'
 
 const WORKER_ID = `worker-${process.pid}`
@@ -68,7 +69,8 @@ async function runTask(task: Task): Promise<void> {
   lastTask = { id: task.id, type: task.type, at: new Date().toISOString() }
   const t0 = Date.now()
   try {
-    const result = await handler(task)
+    // Act as the user who queued it, so every query is scoped to them.
+    const result = task.user_id ? await runAs(task.user_id, () => handler(task)) : await runAsSystem(() => handler(task))
     await complete(task.id, result ?? null)
     log(`✓ ${task.type}#${task.id} in ${Date.now() - t0}ms`)
   } catch (e) {

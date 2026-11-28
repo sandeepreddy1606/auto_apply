@@ -90,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (onAuthPage) {
       // Send you to the screen that matches the app's state.
       if (status.state !== 'login' && pathname === '/login') router.replace('/signup')
-      if (status.state === 'login' && pathname === '/signup') router.replace('/login')
+      if (status.state === 'login' && pathname === '/signup' && !status.signup_open) router.replace('/login')
       return
     }
     const here = window.location.pathname + window.location.search

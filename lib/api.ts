@@ -26,6 +26,8 @@ export interface AuthStatus {
   state: AuthState
   user: AuthUser | null
   email_reset: boolean
+  /** New accounts can be created (always on the hosted app). */
+  signup_open?: boolean
 }
 
 export interface AuthSession {

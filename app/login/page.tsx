@@ -17,7 +17,7 @@ import {
 import { api } from '@/lib/api'
 
 export default function LoginPage() {
-  const { signedIn, nextPath, refresh } = useAuth()
+  const { signedIn, nextPath, refresh, status } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -101,6 +101,11 @@ export default function LoginPage() {
           <span>Keep me signed in for 30 days</span>
         </label>
         <SubmitButton busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</SubmitButton>
+        {status?.signup_open && (
+          <AuthSwitch>
+            New here? <Link href="/signup">Create an account</Link>
+          </AuthSwitch>
+        )}
         <AuthSwitch>On a shared computer? Untick “keep me signed in” and you’ll be signed out when the browser closes.</AuthSwitch>
       </form>
     </AuthLayout>

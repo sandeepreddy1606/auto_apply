@@ -28,9 +28,12 @@ export async function start(): Promise<void> {
   // re-score every job once so lists and filters use what it now finds.
   void (async () => {
     const { enqueue, kvGet, kvSet } = await import('@/lib/tasks/queue')
-    if ((await kvGet(JD_ANALYZER_VERSION))?.value) return
-    await enqueue('jobs.rescore', {}, { dedupeKey: 'jobs.rescore' })
-    await kvSet(JD_ANALYZER_VERSION, { at: new Date().toISOString() })
+    const { forEachUser } = await import('@/lib/server/each-user')
+    await forEachUser('rescore', async () => {
+      if ((await kvGet(JD_ANALYZER_VERSION))?.value) return
+      await enqueue('jobs.rescore', {}, { dedupeKey: 'jobs.rescore' })
+      await kvSet(JD_ANALYZER_VERSION, { at: new Date().toISOString() })
+    })
   })().catch((e) => console.warn('[autoapply.startup] rescore skipped:', e))
 
   // The worker runs browser automation, Claude calls and JD fetches in its own
@@ -47,6 +50,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const JD_ANALYZER_VERSION = 'jd_analyzer_v4'
 
 async function tidyCompanyNamesOnce(): Promise<void> {
+  const { forEachUser } = await import('@/lib/server/each-user')
+  await forEachUser('company names', tidyCompanyNamesFor)
+}
+
+async function tidyCompanyNamesFor(): Promise<void> {
   const { kvGet, kvSet } = await import('@/lib/tasks/queue')
   if ((await kvGet('company_names_tidied_v1'))?.value) return
   const db = await import('@/lib/server/db')
@@ -63,6 +71,11 @@ async function tidyCompanyNamesOnce(): Promise<void> {
 }
 
 async function prefillProfileOnce(): Promise<void> {
+  const { forEachUser } = await import('@/lib/server/each-user')
+  await forEachUser('profile prefill', prefillProfileFor)
+}
+
+async function prefillProfileFor(): Promise<void> {
   const { kvGet, kvSet } = await import('@/lib/tasks/queue')
   if ((await kvGet('profile_prefilled_v1'))?.value) return
   const { getDefaultBase } = await import('@/lib/resume/store')
@@ -82,10 +95,14 @@ async function prefillProfileOnce(): Promise<void> {
 async function companyScanLoop(): Promise<void> {
   await sleep(20_000) // let the server and worker settle first
   const { queueDueScans } = await import('@/lib/companies/schedule')
+  const { forEachUser } = await import('@/lib/server/each-user')
   for (;;) {
     try {
-      const due = await queueDueScans()
-      if (due.length) console.log(`[autoapply.scanloop] Queued ${due.length} due scan(s)`)
+      let n = 0
+      await forEachUser('scan scheduling', async () => {
+        n += (await queueDueScans()).length
+      })
+      if (n) console.log(`[autoapply.scanloop] Queued ${n} due scan(s)`)
     } catch (e) {
       console.error('[autoapply.scanloop] Scheduling error', e)
     }

@@ -1,8 +1,9 @@
 /**
- * The automation browser: one persistent Chromium profile (data/browser-profile)
- * owned by the worker. Visible by default so you can watch, type, and solve
- * CAPTCHAs; logins you make in it persist across runs. Separate from your
- * everyday browser profile.
+ * The automation browser: one persistent Chromium profile per user (their
+ * logins persist across runs), owned by the worker. Visible by default on the
+ * local app so you can watch, type, and solve CAPTCHAs. Separate from your
+ * everyday browser profile. Each user's browser is separate from every other
+ * user's: pages, cookies and sign-ins never cross accounts.
  *
  * No stealth or fingerprint tricks: it's a normal browser at normal speed.
  */
@@ -11,27 +12,43 @@ import type { BrowserContext, Page } from 'playwright'
 import { browserKind, profileDir } from '@/lib/apply/browser-choice'
 import type { BrowserKind } from '@/lib/apply/browser-choice'
 import * as settingsStore from '@/lib/server/settings'
-
-/** The bundled-Chromium profile (the default). Use profileDir() for the active one. */
-export const PROFILE_DIR = profileDir('chromium')
+import { currentUserId } from '@/lib/server/tenant'
 
 const G = Symbol.for('autoapply.browser')
-type State = {
+/** One user's live browser. */
+type UserBrowser = {
   ctx: BrowserContext | null
   headless: boolean | null
   kind: BrowserKind | null
+  launching: Promise<BrowserContext> | null
+}
+type State = {
+  browsers: Map<number, UserBrowser>
+  /** Pages by apply-session id (ids are unique across users). */
   pages: Map<number, Page>
   lastUsed: Map<number, number>
+  /** Each page's idle timeout, taken from its owner's settings when it opened. */
+  timeouts: Map<number, number>
   /** Hosts a session's page tried to open but the allowlist refused. */
   blocked: Map<number, Set<string>>
-  launching: Promise<BrowserContext> | null
 }
 type GlobalWith = typeof globalThis & { [G]?: State }
 
 function state(): State {
   const g = globalThis as GlobalWith
-  if (!g[G]) g[G] = { ctx: null, headless: null, kind: null, pages: new Map(), lastUsed: new Map(), blocked: new Map(), launching: null }
+  if (!g[G]) g[G] = { browsers: new Map(), pages: new Map(), lastUsed: new Map(), timeouts: new Map(), blocked: new Map() }
   return g[G]!
+}
+
+function mine(): UserBrowser {
+  const st = state()
+  const uid = currentUserId()
+  let b = st.browsers.get(uid)
+  if (!b) {
+    b = { ctx: null, headless: null, kind: null, launching: null }
+    st.browsers.set(uid, b)
+  }
+  return b
 }
 
 export class BrowserUnavailableError extends Error {
@@ -76,11 +93,11 @@ export function isAllowedHost(host: string, jobHost: string, extra: string[]): b
 
 /** The automation browser. `headless` overrides Settings for one use. */
 export async function getContext(opts: { headless?: boolean } = {}): Promise<BrowserContext> {
-  const st = state()
+  const st = mine()
   const headless = opts.headless ?? settingsStore.load().apply_automation.headless
   const kind = browserKind()
   if (st.ctx && st.headless === headless && st.kind === kind) return st.ctx
-  if (st.ctx) await closeAll()
+  if (st.ctx) await closeContext(st)
   if (st.launching) return st.launching
   st.launching = (async () => {
     let chromium: typeof import('playwright').chromium
@@ -100,9 +117,8 @@ export async function getContext(opts: { headless?: boolean } = {}): Promise<Bro
         args: headless ? [] : ['--start-maximized'],
       })
       ctx.on('close', () => {
-        const s = state()
-        s.ctx = null
-        s.pages.clear()
+        if (st.ctx === ctx) st.ctx = null
+        forgetPagesOf(ctx)
       })
       st.ctx = ctx
       st.headless = headless
@@ -158,6 +174,7 @@ async function guard(page: Page, sessionId: number, jobHost: string): Promise<vo
 function track(sessionId: number, page: Page): void {
   state().pages.set(sessionId, page)
   state().lastUsed.set(sessionId, Date.now())
+  state().timeouts.set(sessionId, settingsStore.load().apply_automation.session_timeout_min * 60_000)
   page.on('close', () => {
     if (state().pages.get(sessionId) === page) state().pages.delete(sessionId)
   })
@@ -197,26 +214,38 @@ export async function closePage(sessionId: number): Promise<void> {
   if (p && !p.isClosed()) await p.close().catch(() => {})
 }
 
-/** Close pages idle longer than the session timeout (called periodically by the worker). */
+/** Close pages idle longer than their owner's session timeout (worker maintenance, all users). */
 export async function reapIdle(): Promise<number> {
-  const timeout = settingsStore.load().apply_automation.session_timeout_min * 60_000
+  const st = state()
   let n = 0
-  for (const [sid, at] of state().lastUsed) {
-    if (Date.now() - at > timeout) {
+  for (const [sid, at] of st.lastUsed) {
+    if (Date.now() - at > (st.timeouts.get(sid) ?? 30 * 60_000)) {
       await closePage(sid)
-      state().lastUsed.delete(sid)
+      st.lastUsed.delete(sid)
+      st.timeouts.delete(sid)
       n++
     }
   }
   return n
 }
 
+function forgetPagesOf(ctx: BrowserContext): void {
+  for (const [sid, p] of state().pages) if (p.context() === ctx) state().pages.delete(sid)
+}
+
+async function closeContext(b: UserBrowser): Promise<void> {
+  const ctx = b.ctx
+  b.ctx = null
+  if (!ctx) return
+  forgetPagesOf(ctx)
+  await ctx.close().catch(() => {})
+}
+
+/** Close every user's browser (worker shutdown). */
 export async function closeAll(): Promise<void> {
   const st = state()
+  for (const b of st.browsers.values()) await closeContext(b)
   st.pages.clear()
-  const ctx = st.ctx
-  st.ctx = null
-  if (ctx) await ctx.close().catch(() => {})
 }
 
 /**

@@ -143,13 +143,13 @@ export function freeShare(stats: CascadeStats): { free: number; ai: number; shar
 
 /** The default recorder: counts in the kv table, per local day. */
 export async function recordHit(task: string, step: StepTier | 'none'): Promise<void> {
-  const { kvGet, kvSet } = await import('@/lib/tasks/queue')
+  const { kvGetSystem: kvGet, kvSetSystem: kvSet } = await import('@/lib/tasks/queue')
   const { localDay } = await import('@/lib/courses')
   const cur = (await kvGet<CascadeStats>(STATS_KEY))?.value ?? {}
   await kvSet(STATS_KEY, addHit(cur, localDay(), task, step))
 }
 
 export async function loadStats(): Promise<CascadeStats> {
-  const { kvGet } = await import('@/lib/tasks/queue')
+  const { kvGetSystem: kvGet } = await import('@/lib/tasks/queue')
   return (await kvGet<CascadeStats>(STATS_KEY))?.value ?? {}
 }

@@ -5,6 +5,7 @@
  * its page is closed and the next fill uploads the new one, keeping your answers.
  */
 import { sql } from '@/lib/server/db'
+import { currentUserId } from '@/lib/server/tenant'
 import { HttpError } from '@/lib/server/http'
 import { updateVersion } from '@/lib/resume/store'
 import { enqueue } from '@/lib/tasks/queue'
@@ -26,7 +27,7 @@ export async function lockVersion(s: ApplySession, versionId: number, data: Reco
   assertCanChangeResume(s)
   const filledBefore = Boolean(s.fill_plan?.fields.length)
   // Exactly one locked version per application.
-  await sql.run("UPDATE resume_versions SET status = 'draft' WHERE session_id = ? AND status = 'locked'", [s.id])
+  await sql.run("UPDATE resume_versions SET status = 'draft' WHERE session_id = ? AND user_id = ? AND status = 'locked'", [s.id, currentUserId()])
   await updateVersion(versionId, { status: 'locked' })
   const next = await setStatus(s.id, 'resume_ready', { resume_version_id: versionId, error: null }, {
     type: 'resume.locked',

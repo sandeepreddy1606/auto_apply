@@ -100,7 +100,7 @@ export default function SignupPage() {
     )
   }
 
-  if (status?.state === 'login') {
+  if (status?.state === 'login' && !status.signup_open) {
     return (
       <AuthLayout>
         <div className="auth-form">
@@ -123,7 +123,12 @@ export default function SignupPage() {
             <Banner kind="info">Enter the dashboard password you use today, then add your name and email.</Banner>
           </>
         ) : (
-          <AuthHeading title="Create your account" sub="Takes 30 seconds. Everything stays on this computer." />
+          <AuthHeading
+            title="Create your account"
+            sub={status?.signup_open && status.state === 'login'
+              ? 'Takes 30 seconds. Your jobs, resumes and interviews are private to your account.'
+              : 'Takes 30 seconds. Everything stays on this computer.'}
+          />
         )}
         {error && <Banner kind="error">{error}</Banner>}
 

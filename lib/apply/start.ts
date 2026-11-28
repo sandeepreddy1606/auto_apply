@@ -10,6 +10,7 @@ import { createVersion, getDefaultBase, getDismissed, getVersion, listVersionsFo
 import { compilerAvailable } from '@/lib/resume/compile'
 import { HttpError } from '@/lib/server/http'
 import { sql } from '@/lib/server/db'
+import { currentUserId } from '@/lib/server/tenant'
 import * as settingsStore from '@/lib/server/settings'
 import { listResumes, pathFor } from '@/lib/server/resumes'
 import { playwrightChromiumPath } from '@/lib/setup/tools'
@@ -34,8 +35,8 @@ export async function startSession(jobId: number): Promise<{ session_id: number;
 
   // One live session per job: reopen it instead of starting over.
   const open = await sql.one(
-    "SELECT id, status FROM apply_sessions WHERE job_id = ? AND status NOT IN ('cancelled', 'failed') ORDER BY id DESC LIMIT 1",
-    [jobId],
+    "SELECT id, status FROM apply_sessions WHERE job_id = ? AND user_id = ? AND status NOT IN ('cancelled', 'failed') ORDER BY id DESC LIMIT 1",
+    [jobId, currentUserId()],
   )
   if (open) {
     if (String(open.status) === 'submitted') warnings.push('You already applied to this job.')

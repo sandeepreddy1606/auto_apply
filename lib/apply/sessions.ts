@@ -8,6 +8,7 @@ import path from 'node:path'
 
 import { parseJson, sql } from '@/lib/server/db'
 import { DATA_DIR } from '@/lib/server/paths'
+import { currentUserId, runAs } from '@/lib/server/tenant'
 import type { AppStage, ApplySession, FillPlan, SessionArtifact, SessionEvent, SessionStatus } from '@/lib/types'
 
 export const ARTIFACTS_DIR = path.join(DATA_DIR, 'apply')
@@ -41,15 +42,15 @@ export async function createSession(fields: {
   jd_snapshot: string | null
 }): Promise<number> {
   const id = await sql.insert(
-    "INSERT INTO apply_sessions (job_id, status, ats_type, apply_url, jd_snapshot, started_at, updated_at) VALUES (?, 'created', ?, ?, ?, ?, ?)",
-    [fields.job_id, fields.ats_type, fields.apply_url, fields.jd_snapshot, now(), now()],
+    "INSERT INTO apply_sessions (job_id, status, ats_type, apply_url, jd_snapshot, started_at, updated_at, user_id) VALUES (?, 'created', ?, ?, ?, ?, ?, ?)",
+    [fields.job_id, fields.ats_type, fields.apply_url, fields.jd_snapshot, now(), now(), currentUserId()],
   )
   await addEvent(id, 'session.created', 'user', { apply_url: fields.apply_url })
   return id
 }
 
 export async function getSession(id: number): Promise<ApplySession | null> {
-  const r = await sql.one('SELECT * FROM apply_sessions WHERE id = ?', [id])
+  const r = await sql.one('SELECT * FROM apply_sessions WHERE id = ? AND user_id = ?', [id, currentUserId()])
   return r ? toSession(r) : null
 }
 
@@ -104,38 +105,40 @@ export async function setStatus(
     sets.push('submitted_at = ?')
     vals.push(extra.submitted_at ?? null)
   }
-  await sql.run(`UPDATE apply_sessions SET ${sets.join(', ')} WHERE id = ?`, [...vals, id])
+  await sql.run(`UPDATE apply_sessions SET ${sets.join(', ')} WHERE id = ? AND user_id = ?`, [...vals, id, currentUserId()])
   await addEvent(id, event?.type ?? `status.${to}`, event?.actor ?? 'system', { from: s.status, to, ...(event?.data ?? {}), ...(extra.error ? { error: extra.error } : {}) })
   return (await getSession(id))!
 }
 
 export async function savePlan(id: number, plan: FillPlan): Promise<void> {
-  await sql.run('UPDATE apply_sessions SET fill_plan = ?, updated_at = ? WHERE id = ?', [JSON.stringify(plan), now(), id])
+  await sql.run('UPDATE apply_sessions SET fill_plan = ?, updated_at = ? WHERE id = ? AND user_id = ?', [JSON.stringify(plan), now(), id, currentUserId()])
 }
 
 export async function setStage(id: number, stage: AppStage, notes?: string | null): Promise<void> {
-  await sql.run('UPDATE apply_sessions SET stage = ?, stage_updated_at = ?, notes = COALESCE(?, notes), updated_at = ? WHERE id = ?', [
+  await sql.run('UPDATE apply_sessions SET stage = ?, stage_updated_at = ?, notes = COALESCE(?, notes), updated_at = ? WHERE id = ? AND user_id = ?', [
     stage,
     now(),
     notes ?? null,
     now(),
     id,
+    currentUserId(),
   ])
   await addEvent(id, 'stage.changed', 'user', { stage })
 }
 
 export async function addEvent(sessionId: number, type: string, actor: 'user' | 'system', data: Record<string, unknown> | null = null): Promise<number> {
-  return sql.insert('INSERT INTO application_events (session_id, type, actor, data, at) VALUES (?, ?, ?, ?, ?)', [
+  return sql.insert('INSERT INTO application_events (session_id, type, actor, data, at, user_id) VALUES (?, ?, ?, ?, ?, ?)', [
     sessionId,
     type,
     actor,
     data ? JSON.stringify(data) : null,
     now(),
+    currentUserId(),
   ])
 }
 
 export async function eventsSince(sessionId: number, afterId = 0): Promise<SessionEvent[]> {
-  const rows = await sql.all('SELECT * FROM application_events WHERE session_id = ? AND id > ? ORDER BY id LIMIT 200', [sessionId, afterId])
+  const rows = await sql.all('SELECT * FROM application_events WHERE session_id = ? AND user_id = ? AND id > ? ORDER BY id LIMIT 200', [sessionId, currentUserId(), afterId])
   return rows.map((r) => ({
     id: Number(r.id),
     session_id: Number(r.session_id),
@@ -151,18 +154,18 @@ export async function addArtifact(sessionId: number, kind: string, buf: Buffer, 
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `${kind}-${Date.now()}.${ext}`)
   fs.writeFileSync(file, buf)
-  const id = await sql.insert('INSERT INTO artifacts (session_id, kind, path, step, at) VALUES (?, ?, ?, ?, ?)', [sessionId, kind, file, step, now()])
+  const id = await sql.insert('INSERT INTO artifacts (session_id, kind, path, step, at, user_id) VALUES (?, ?, ?, ?, ?, ?)', [sessionId, kind, file, step, now(), currentUserId()])
   await addEvent(sessionId, 'artifact.added', 'system', { artifact_id: id, kind, step })
   return id
 }
 
 export async function listArtifacts(sessionId: number): Promise<SessionArtifact[]> {
-  const rows = await sql.all('SELECT id, session_id, kind, step, at FROM artifacts WHERE session_id = ? ORDER BY id', [sessionId])
+  const rows = await sql.all('SELECT id, session_id, kind, step, at FROM artifacts WHERE session_id = ? AND user_id = ? ORDER BY id', [sessionId, currentUserId()])
   return rows.map((r) => ({ id: Number(r.id), session_id: Number(r.session_id), kind: String(r.kind), step: r.step == null ? null : Number(r.step), at: String(r.at) }))
 }
 
 export async function getArtifact(id: number): Promise<{ path: string; session_id: number; kind: string } | null> {
-  const r = await sql.one('SELECT path, session_id, kind FROM artifacts WHERE id = ?', [id])
+  const r = await sql.one('SELECT path, session_id, kind FROM artifacts WHERE id = ? AND user_id = ?', [id, currentUserId()])
   return r ? { path: String(r.path), session_id: Number(r.session_id), kind: String(r.kind) } : null
 }
 
@@ -170,8 +173,8 @@ export async function getArtifact(id: number): Promise<{ path: string; session_i
 export async function listSessions(opts: { status?: string | null; limit?: number } = {}): Promise<
   (ApplySession & { job_title: string; company_name: string; job_url: string })[]
 > {
-  const where: string[] = []
-  const params: (string | number)[] = []
+  const where: string[] = ['s.user_id = ?']
+  const params: (string | number)[] = [currentUserId()]
   if (opts.status) {
     where.push('s.status = ?')
     params.push(opts.status)
@@ -179,7 +182,7 @@ export async function listSessions(opts: { status?: string | null; limit?: numbe
   const rows = await sql.all(
     `SELECT s.*, j.title AS job_title, c.name AS company_name, j.url AS job_url
      FROM apply_sessions s JOIN company_jobs j ON j.id = s.job_id JOIN companies c ON c.id = j.company_id
-     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY s.id DESC LIMIT ?`,
+     WHERE ${where.join(' AND ')} ORDER BY s.id DESC LIMIT ?`,
     [...params, opts.limit ?? 300],
   )
   return rows.map((r) => ({ ...toSession(r), job_title: String(r.job_title), company_name: String(r.company_name), job_url: String(r.job_url) }))
@@ -189,15 +192,15 @@ export async function listSessions(opts: { status?: string | null; limit?: numbe
 export async function submittedToday(): Promise<number> {
   const since = new Date()
   since.setHours(0, 0, 0, 0)
-  return Number((await sql.one("SELECT COUNT(*) AS n FROM apply_sessions WHERE status = 'submitted' AND submitted_at >= ?", [since.toISOString()]))?.n ?? 0)
+  return Number((await sql.one("SELECT COUNT(*) AS n FROM apply_sessions WHERE user_id = ? AND status = 'submitted' AND submitted_at >= ?", [currentUserId(), since.toISOString()]))?.n ?? 0)
 }
 
 export async function recentForCompany(companyId: number, days: number, excludeJob: number): Promise<{ job_title: string; submitted_at: string }[]> {
   const cutoff = new Date(Date.now() - days * 86_400_000).toISOString()
   const rows = await sql.all(
     `SELECT j.title AS job_title, s.submitted_at FROM apply_sessions s JOIN company_jobs j ON j.id = s.job_id
-     WHERE j.company_id = ? AND s.status = 'submitted' AND s.submitted_at >= ? AND j.id != ? ORDER BY s.submitted_at DESC`,
-    [companyId, cutoff, excludeJob],
+     WHERE s.user_id = ? AND j.company_id = ? AND s.status = 'submitted' AND s.submitted_at >= ? AND j.id != ? ORDER BY s.submitted_at DESC`,
+    [currentUserId(), companyId, cutoff, excludeJob],
   )
   return rows.map((r) => ({ job_title: String(r.job_title), submitted_at: String(r.submitted_at) }))
 }
@@ -210,18 +213,22 @@ export async function recentForCompany(companyId: number, days: number, excludeJ
  */
 export async function recoverInterrupted(): Promise<number> {
   const rows = await sql.all(
-    `SELECT s.id, s.status FROM apply_sessions s WHERE s.status IN ('filling', 'submitting')
+    `SELECT s.id, s.status, s.user_id FROM apply_sessions s WHERE s.status IN ('filling', 'submitting')
      AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.lane = 'browser' AND t.status IN ('queued', 'running')
        AND (t.payload LIKE '%"session_id":' || s.id || '}%' OR t.payload LIKE '%"session_id":' || s.id || ',%'))`,
   )
   for (const r of rows) {
     const id = Number(r.id)
     const submitting = String(r.status) === 'submitting'
-    await setStatus(id, submitting ? 'unconfirmed' : 'failed', {
-      error: submitting
-        ? 'The app stopped while submitting. Check the company site or your email: did it go through?'
-        : 'The app stopped while filling the form. Press “Re-fill from the start”.',
-    }).catch(() => {})
+    if (!r.user_id) continue
+    // Runs across all users (worker maintenance): act as each session's owner.
+    await runAs(Number(r.user_id), () =>
+      setStatus(id, submitting ? 'unconfirmed' : 'failed', {
+        error: submitting
+          ? 'The app stopped while submitting. Check the company site or your email: did it go through?'
+          : 'The app stopped while filling the form. Press “Re-fill from the start”.',
+      }),
+    ).catch(() => {})
   }
   return rows.length
 }

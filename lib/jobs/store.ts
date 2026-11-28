@@ -2,6 +2,7 @@
 import { parseJson, sql } from '@/lib/server/db'
 import type { SqlParam } from '@/lib/server/db'
 import * as settingsStore from '@/lib/server/settings'
+import { currentUserId } from '@/lib/server/tenant'
 import type { JobDetail, JobListItem, JobState, ScoreBreakdown } from '@/lib/types'
 
 import { analyzeJd, requirementsLine } from './analyze'
@@ -73,6 +74,9 @@ export interface ListJobsOpts extends JobFilters {
 
 /** The view (tab) and search: what the filters further narrow, and what their counts are computed over. */
 function viewClauses(opts: ListJobsOpts, threshold: number, where: string[], params: SqlParam[]): void {
+  // Always first: only the current user's jobs.
+  where.push('j.user_id = ?')
+  params.push(currentUserId())
   const view = opts.view ?? 'relevant'
   if (view === 'relevant') {
     where.push("j.active = 1 AND j.state NOT IN ('dismissed') AND COALESCE(j.match_score, 0) >= ?")
@@ -271,8 +275,8 @@ export async function listJobs(opts: ListJobsOpts = {}): Promise<{ items: JobLis
 /** Other open postings with the same title at the same company (one per city). */
 async function siblingsOf(id: number, companyId: number, title: string): Promise<{ id: number; location: string | null }[]> {
   const rows = await sql.all(
-    "SELECT id, location FROM company_jobs WHERE company_id = ? AND lower(title) = lower(?) AND id != ? AND active = 1 AND state != 'dismissed' ORDER BY location LIMIT 40",
-    [companyId, title, id],
+    "SELECT id, location FROM company_jobs WHERE user_id = ? AND company_id = ? AND lower(title) = lower(?) AND id != ? AND active = 1 AND state != 'dismissed' ORDER BY location LIMIT 40",
+    [currentUserId(), companyId, title, id],
   )
   return rows.map((r) => ({ id: Number(r.id), location: (r.location as string) ?? null }))
 }
@@ -280,13 +284,13 @@ async function siblingsOf(id: number, companyId: number, title: string): Promise
 export async function getJob(id: number): Promise<JobDetail | null> {
   const r = await sql.one(
     `SELECT ${LIST_COLS}, j.description_html, j.description_text, j.jd_fetched_at
-     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ?`,
-    [id],
+     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ? AND j.user_id = ?`,
+    [id, currentUserId()],
   )
   if (!r) return null
   const sessions = await sql.all(
-    'SELECT id, status, stage, started_at FROM apply_sessions WHERE job_id = ? ORDER BY id DESC',
-    [id],
+    'SELECT id, status, stage, started_at FROM apply_sessions WHERE job_id = ? AND user_id = ? ORDER BY id DESC',
+    [id, currentUserId()],
   )
   const text = (r.description_text as string) || ''
   const jd = text ? analyzeJd(String(r.title), text) : null
@@ -310,7 +314,7 @@ export async function getJob(id: number): Promise<JobDetail | null> {
 }
 
 export async function setJobState(id: number, state: JobState): Promise<void> {
-  await sql.run('UPDATE company_jobs SET state = ? WHERE id = ?', [state, id])
+  await sql.run('UPDATE company_jobs SET state = ? WHERE id = ? AND user_id = ?', [state, id, currentUserId()])
 }
 
 export async function saveJobDescription(
@@ -319,8 +323,8 @@ export async function saveJobDescription(
 ): Promise<void> {
   await sql.run(
     'UPDATE company_jobs SET description_html = COALESCE(?, description_html), description_text = COALESCE(?, description_text), ' +
-      'posted_at = COALESCE(?, posted_at), jd_fetched_at = ?, jd_error = ? WHERE id = ?',
-    [fields.description_html, fields.description_text, fields.posted_at ?? null, sql.nowIso(), fields.error ?? null, id],
+      'posted_at = COALESCE(?, posted_at), jd_fetched_at = ?, jd_error = ? WHERE id = ? AND user_id = ?',
+    [fields.description_html, fields.description_text, fields.posted_at ?? null, sql.nowIso(), fields.error ?? null, id, currentUserId()],
   )
   await rescoreJobs([id])
 }
@@ -387,8 +391,8 @@ export async function rescoreJobs(ids?: number[]): Promise<number> {
   const where = ids?.length ? `j.id IN (${ids.map(() => '?').join(',')})` : 'j.active = 1'
   const rows = await sql.all(
     `SELECT j.id, j.title, j.location, j.description_text, j.posted_at, j.first_seen_at, j.company_id, c.priority
-     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE ${where}`,
-    ids ?? [],
+     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.user_id = ? AND ${where}`,
+    [currentUserId(), ...(ids ?? [])],
   )
   for (const r of rows) {
     const { score, breakdown } = scoreJob(
@@ -424,7 +428,8 @@ export async function previewRelevantCount(prefsPatch: Partial<import('@/lib/typ
   const ctx = await buildScoreContext(merged)
   const rows = await sql.all(
     `SELECT j.title, j.location, j.description_text, j.posted_at, j.first_seen_at, j.company_id, c.priority
-     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.active = 1 AND j.state != 'dismissed'`,
+     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.user_id = ? AND j.active = 1 AND j.state != 'dismissed'`,
+    [currentUserId()],
   )
   let relevant = 0
   for (const r of rows) {
@@ -456,8 +461,8 @@ export async function jobRowForFetch(id: number): Promise<{
 } | null> {
   const r = await sql.one(
     `SELECT j.id, j.url, j.title, j.ats_job_id, c.ats_type, c.ats_token, c.career_url
-     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ?`,
-    [id],
+     FROM company_jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = ? AND j.user_id = ?`,
+    [id, currentUserId()],
   )
   if (!r) return null
   return {

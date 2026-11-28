@@ -19,6 +19,7 @@ import path from 'node:path'
 
 import { parseJson, sql } from '@/lib/server/db'
 import * as settingsStore from '@/lib/server/settings'
+import { maybeUserId, currentUserId } from '@/lib/server/tenant'
 import { findTool, runTool } from '@/lib/setup/tools'
 import type { AiConfig } from '@/lib/types'
 
@@ -176,8 +177,8 @@ async function logCall(fields: {
   costUsd?: number | null
 }): Promise<number> {
   return sql.insert(
-    'INSERT INTO llm_calls (provider, purpose, input_hash, prompt, system_prompt, schema, output, status, ok, duration_ms, error, at, model, input_tokens, output_tokens, cost_usd) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO llm_calls (provider, purpose, input_hash, prompt, system_prompt, schema, output, status, ok, duration_ms, error, at, model, input_tokens, output_tokens, cost_usd, user_id) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       fields.provider,
       fields.purpose,
@@ -195,6 +196,7 @@ async function logCall(fields: {
       fields.inputTokens ?? null,
       fields.outputTokens ?? null,
       fields.costUsd ?? null,
+      maybeUserId(),
     ],
   )
 }
@@ -251,7 +253,7 @@ export async function generateJson<T>(
   validate: (raw: unknown) => T,
   opts: { allowCache?: boolean; ai?: AiConfig } = {},
 ): Promise<LlmResult<T>> {
-  const ai = opts.ai ?? settingsStore.load().ai
+  const ai = opts.ai ?? settingsStore.loadServer().ai
   const hash = inputHash(req)
 
   if (opts.allowCache !== false) {
@@ -310,7 +312,7 @@ export async function submitManualAnswer<T>(
   pasted: string,
   validate: (raw: unknown) => T,
 ): Promise<T> {
-  const row = await sql.one('SELECT * FROM llm_calls WHERE id = ?', [callId])
+  const row = await sql.one('SELECT * FROM llm_calls WHERE id = ? AND user_id = ?', [callId, currentUserId()])
   if (!row) throw new LlmError('failed', 'That AI request no longer exists.')
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(pasted)
   const body = (fenced ? fenced[1] : pasted).trim()
@@ -321,7 +323,7 @@ export async function submitManualAnswer<T>(
     throw new LlmError('invalid', 'That isn’t valid JSON. Paste the whole JSON answer.')
   }
   const data = validate(raw)
-  await sql.run("UPDATE llm_calls SET output = ?, status = 'done', ok = 1, error = NULL WHERE id = ?", [JSON.stringify(raw), callId])
+  await sql.run("UPDATE llm_calls SET output = ?, status = 'done', ok = 1, error = NULL WHERE id = ? AND user_id = ?", [JSON.stringify(raw), callId, currentUserId()])
   return data
 }
 
@@ -334,7 +336,7 @@ export async function getCall(callId: number): Promise<{
   schema: unknown
   error: string | null
 } | null> {
-  const r = await sql.one('SELECT id, purpose, status, prompt, system_prompt, schema, error FROM llm_calls WHERE id = ?', [callId])
+  const r = await sql.one('SELECT id, purpose, status, prompt, system_prompt, schema, error FROM llm_calls WHERE id = ? AND user_id = ?', [callId, currentUserId()])
   if (!r) return null
   return {
     id: Number(r.id),
@@ -388,7 +390,7 @@ export interface ProviderStatus {
 }
 
 export async function providerStatus(test = false): Promise<ProviderStatus> {
-  const ai = settingsStore.load().ai
+  const ai = settingsStore.loadServer().ai
   if (ai.provider === 'anthropic-api') return apiStatus(test)
   const calls = await callsToday().catch(() => 0)
   if (ai.provider === 'manual') return { provider: 'manual', ok: true, detail: 'Manual copy/paste mode', version: null, calls_today: calls }

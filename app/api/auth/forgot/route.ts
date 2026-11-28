@@ -2,7 +2,7 @@ import { createResetCode, isValidEmail, normalizeEmail } from '@/lib/server/auth
 import { authHandler, str } from '@/lib/server/auth-http'
 import { HttpError, json, readJson } from '@/lib/server/http'
 import { sendEmail } from '@/lib/server/mailer'
-import { load } from '@/lib/server/settings'
+import { loadOwner } from '@/lib/server/settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic'
 export const POST = authHandler(async (req: Request) => {
   const email = normalizeEmail(str((await readJson<Record<string, unknown>>(req)).email))
   if (!isValidEmail(email)) throw new HttpError(400, 'Enter a valid email address.')
-  const smtp = load().smtp
+  // Reset emails go out through the server's (the owner's) SMTP settings.
+  const smtp = loadOwner().smtp
   if (!(smtp.host && smtp.username && smtp.password)) {
     throw new HttpError(400, 'Email isn’t set up in this app, so a code can’t be sent. Use your recovery code instead.')
   }

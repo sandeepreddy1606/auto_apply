@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { ChevronRight } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import PageHeader from '@/components/PageHeader'
+import { useAuth } from '@/components/AuthProvider'
 import { ThemeSwitch } from '@/components/Theme'
 import { profileCompleteness } from '@/components/settings/shared'
 import { api } from '@/lib/api'
@@ -27,6 +28,9 @@ function Row({ title, sub, subClass, to }: { title: string; sub: ReactNode; subC
 }
 
 export default function SettingsHubPage() {
+  const { status } = useAuth()
+  // The AI provider is the server's: only the owner manages it.
+  const owner = status?.user?.role !== 'member'
   const [settings, setSettings] = useState<Settings | null>(null)
   const [health, setHealth] = useState<{ fail: number; warn: number } | null>(null)
 
@@ -91,11 +95,15 @@ export default function SettingsHubPage() {
             />
             <Row to="/settings/resume" title="Resume" sub="The LaTeX source, its issues, facts, skills and PDF" />
             <Row to="/settings/answers" title="Application answers" sub="Work authorization, notice, pay, EEO and learned answers" />
-            <Row
-              to="/settings/ai"
-              title="AI"
-              sub={settings ? (settings.ai?.provider === 'manual' ? 'Manual copy and paste' : 'Claude Code, on your Pro plan') : '…'}
-            />
+            {owner && (
+              <Row
+                to="/settings/ai"
+                title="AI"
+                sub={settings
+                  ? settings.ai?.provider === 'manual' ? 'Manual copy and paste' : settings.ai?.provider === 'anthropic-api' ? 'Claude API, billed per use' : 'Claude Code, on your Pro plan'
+                  : '…'}
+              />
+            )}
             <Row
               to="/settings/apply"
               title="Apply automation"

@@ -25,16 +25,28 @@ export const detail = (message: string, status: number): NextResponse =>
 
 /**
  * Wrap a handler so thrown errors become the JSON error shape instead of an
- * opaque 500 page.
+ * opaque 500 page, and so it runs as the signed-in user: every data function
+ * it calls is scoped to them (lib/server/tenant.ts). The proxy has already
+ * refused requests without a session, except the public routes.
  */
 export function handler<A extends unknown[]>(
   fn: (...args: A) => Promise<Response>,
 ): (...args: A) => Promise<Response> {
   return async (...args: A) => {
     try {
+      const req = args[0]
+      if (req instanceof Request) {
+        const { sessionFromRequest } = await import('./auth')
+        const s = await sessionFromRequest(req)
+        if (s) {
+          const { runAs } = await import('./tenant')
+          return await runAs(s.user.id, () => fn(...args))
+        }
+      }
       return await fn(...args)
     } catch (e) {
       if (e instanceof HttpError) return detail(e.message, e.status)
+      if ((e as Error)?.name === 'NoUserError') return detail('Please sign in.', 401)
       console.error('[autoapply.api] unhandled error:', e)
       const message = e instanceof Error ? e.message : 'Internal server error'
       return detail(message, 500)

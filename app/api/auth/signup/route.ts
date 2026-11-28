@@ -4,7 +4,7 @@ import { readJson } from '@/lib/server/http'
 
 export const dynamic = 'force-dynamic'
 
-/** First-run sign-up (closes once the owner account exists). */
+/** Sign-up: the owner on first run; on the hosted app, any new customer. */
 export const POST = authHandler(async (req: Request) => {
   const b = await readJson<Record<string, unknown>>(req)
   const { user, recoveryCode } = await signUp({ name: str(b.name), email: str(b.email), password: str(b.password) })

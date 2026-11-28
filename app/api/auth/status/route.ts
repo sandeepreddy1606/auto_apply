@@ -1,7 +1,7 @@
-import { sessionFromRequest, setupState } from '@/lib/server/auth'
+import { sessionFromRequest, setupState, signupOpen } from '@/lib/server/auth'
 import { authHandler } from '@/lib/server/auth-http'
 import { json } from '@/lib/server/http'
-import { load } from '@/lib/server/settings'
+import { loadOwner } from '@/lib/server/settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,10 +9,11 @@ export const dynamic = 'force-dynamic'
 export const GET = authHandler(async (req: Request) => {
   const state = await setupState()
   const current = state === 'login' ? await sessionFromRequest(req) : null
-  const smtp = load().smtp
+  const smtp = loadOwner().smtp
   return json({
     state: current ? 'ready' : state,
     user: current?.user ?? null,
     email_reset: Boolean(smtp.host && smtp.username && smtp.password),
+    signup_open: await signupOpen(),
   })
 })

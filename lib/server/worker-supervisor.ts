@@ -18,7 +18,7 @@ export const WORKER_LOG = path.join(DATA_DIR, 'logs', 'worker.log')
 const STALE_MS = 20_000
 
 export async function heartbeatAge(): Promise<{ ageMs: number | null; value: Record<string, unknown> | null }> {
-  const { kvGet } = await import('@/lib/tasks/queue')
+  const { kvGetSystem: kvGet } = await import('@/lib/tasks/queue')
   const hb = await kvGet<Record<string, unknown>>('worker.heartbeat').catch(() => null)
   if (!hb) return { ageMs: null, value: null }
   if (hb.value?.stopped) return { ageMs: null, value: hb.value }

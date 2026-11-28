@@ -1,5 +1,7 @@
 import { eventsSince, getSession } from '@/lib/apply/sessions'
+import { sessionFromRequest } from '@/lib/server/auth'
 import { HttpError, intParam } from '@/lib/server/http'
+import { runAs } from '@/lib/server/tenant'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +12,13 @@ export const dynamic = 'force-dynamic'
  * because EventSource can't send headers.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ sid: string }> }): Promise<Response> {
+  // Runs as the signed-in user; the polling timer below keeps that context.
+  const s = await sessionFromRequest(req)
+  if (!s) return new Response('Please sign in.', { status: 401 })
+  return runAs(s.user.id, () => stream(req, ctx))
+}
+
+async function stream(req: Request, ctx: { params: Promise<{ sid: string }> }): Promise<Response> {
   let sid: number
   try {
     sid = intParam((await ctx.params).sid)

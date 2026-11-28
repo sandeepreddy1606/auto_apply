@@ -17,6 +17,7 @@ import fs from 'node:fs'
 
 import { sql } from './db'
 import { AUTH_PATH } from './paths'
+import { isMultiUser } from './tenant'
 
 // ---------- constants ----------
 
@@ -245,9 +246,37 @@ async function insertOwner(name: string, email: string, passwordHash: string): P
   return { user: (await getUser(id))!, recoveryCode }
 }
 
-/** First-run sign-up. Closed once the owner account exists. */
+/** Can someone create an account now? Always on the hosted app; only before the first account locally. */
+export async function signupOpen(): Promise<boolean> {
+  return isMultiUser() || (await userCount()) === 0
+}
+
+async function insertMember(name: string, email: string, passwordHash: string): Promise<{ user: User; recoveryCode: string }> {
+  if (await userRowByEmail(email)) throw new AuthError(409, 'An account with this email already exists. Sign in instead.')
+  const recoveryCode = newRecoveryCode()
+  const recoveryHash = await hashPassword(normRecovery(recoveryCode))
+  const now = sql.nowIso()
+  const id = await sql.insert(
+    `INSERT INTO users (email, name, password_hash, role, recovery_hash, created_at, updated_at, password_changed_at)
+     VALUES (?, ?, ?, 'member', ?, ?, ?, ?)`,
+    [email, name, passwordHash, recoveryHash, now, now, now],
+  )
+  return { user: (await getUser(id))!, recoveryCode }
+}
+
+/**
+ * Sign-up. Locally it creates the owner and then closes. On the hosted app
+ * (multi-user mode) anyone can sign up; the first account is the owner, every
+ * later one a member with their own, separate data.
+ */
 export async function signUp(input: { name: string; email: string; password: string }): Promise<{ user: User; recoveryCode: string }> {
   const state = await setupState()
+  if (state === 'login' && isMultiUser()) {
+    const { name, email } = validateIdentity(input.name, input.email)
+    const problem = passwordProblem(input.password, { email, name })
+    if (problem) throw new AuthError(400, problem)
+    return insertMember(name, email, await hashPassword(input.password))
+  }
   if (state === 'login') throw new AuthError(403, 'An account already exists here. Sign in instead.')
   if (state === 'upgrade') throw new AuthError(409, 'Finish upgrading your existing password first.')
   const { name, email } = validateIdentity(input.name, input.email)

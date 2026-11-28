@@ -7,7 +7,7 @@ import { lintBase, hasBlockingIssues } from '@/lib/resume/lint'
 import { getDefaultBase, getDismissed } from '@/lib/resume/store'
 import { heartbeatAge } from '@/lib/server/worker-supervisor'
 import * as settingsStore from '@/lib/server/settings'
-import { kvGet } from '@/lib/tasks/queue'
+import { kvGetSystem as kvGet } from '@/lib/tasks/queue'
 import type { SetupCheck } from '@/lib/types'
 
 import { findTool, playwrightChromiumPath, toolVersion } from './tools'

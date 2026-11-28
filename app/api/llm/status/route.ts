@@ -1,7 +1,7 @@
 import { freeShare, loadStats } from '@/lib/llm/cascade'
 import { providerStatus } from '@/lib/llm/provider'
 import { handler, json } from '@/lib/server/http'
-import { kvGet } from '@/lib/tasks/queue'
+import { kvGetSystem as kvGet } from '@/lib/tasks/queue'
 
 export const dynamic = 'force-dynamic'
 

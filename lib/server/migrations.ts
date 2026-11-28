@@ -361,7 +361,63 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       await d.run('CREATE INDEX IF NOT EXISTS idx_llm_calls_at ON llm_calls(at)')
     },
   },
+  {
+    id: 12,
+    name: 'accounts: every row belongs to a user',
+    async up({ d, pg }) {
+      // Existing data belongs to the owner (the first account), or to user 1 on
+      // an install that has no account yet (the first sign-up gets id 1).
+      const owner = Number((await d.all('SELECT MIN(id) AS id FROM users'))[0]?.id ?? 0) || 1
+      for (const t of USER_TABLES) {
+        try {
+          await d.run(`ALTER TABLE ${t} ADD COLUMN user_id INTEGER`)
+        } catch {
+          /* column exists (re-run) */
+        }
+        await d.run(`UPDATE ${t} SET user_id = ? WHERE user_id IS NULL`, [owner])
+        await d.run(`CREATE INDEX IF NOT EXISTS idx_${t}_user ON ${t}(user_id)`)
+      }
+
+      // A careers page is unique per user, not globally: two people can watch Stripe.
+      if (pg) {
+        await d.run('ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_career_url_key')
+      } else {
+        const row = (await d.all("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'companies'"))[0]
+        const ddl = String(row?.sql ?? '')
+        if (/career_url\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(ddl)) {
+          const fresh = ddl
+            .replace(/career_url\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i, 'career_url TEXT NOT NULL')
+            .replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?companies"?/i, 'CREATE TABLE companies_rebuild')
+          await d.run('DROP TABLE IF EXISTS companies_rebuild')
+          await d.run(fresh)
+          await d.run('INSERT INTO companies_rebuild SELECT * FROM companies')
+          await d.run('DROP TABLE companies')
+          await d.run('ALTER TABLE companies_rebuild RENAME TO companies')
+          await d.run('CREATE INDEX IF NOT EXISTS idx_companies_user ON companies(user_id)')
+        }
+      }
+      await d.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_companies_user_url ON companies(user_id, career_url)')
+
+      // Per-user keys in the kv table get the owner's prefix; server keys stay as they are.
+      const keys = (await d.all('SELECT k FROM kv')).map((r) => String(r.k))
+      for (const k of keys) {
+        if (isSystemKey(k) || /^u\d+:/.test(k)) continue
+        await d.run('UPDATE kv SET k = ? WHERE k = ?', [`u${owner}:${k}`, k])
+      }
+    },
+  },
 ]
+
+/** Tables whose rows belong to one user. */
+export const USER_TABLES = [
+  'companies', 'company_jobs', 'resume_bases', 'resume_base_history', 'fact_overlays', 'resume_versions',
+  'apply_sessions', 'application_events', 'artifacts', 'answer_bank', 'field_mappings', 'tasks', 'llm_calls',
+] as const
+
+/** kv keys that belong to the server, not to a user. */
+export function isSystemKey(k: string): boolean {
+  return k === 'worker.heartbeat' || k === 'llm.last_test' || k === 'cascade.stats' || k.startsWith('install:') || k.startsWith('sys:')
+}
 
 export async function runMigrations(d: MigrationDriver, pg: boolean): Promise<number[]> {
   const pk = pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT'

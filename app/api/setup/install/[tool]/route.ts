@@ -1,6 +1,6 @@
 import { INSTALLERS } from '@/lib/setup/installers'
 import { HttpError, handler, json } from '@/lib/server/http'
-import { enqueue, kvSet } from '@/lib/tasks/queue'
+import { enqueue, kvSetSystem as kvSet } from '@/lib/tasks/queue'
 
 export const dynamic = 'force-dynamic'
 
