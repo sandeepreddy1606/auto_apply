@@ -174,7 +174,7 @@ function LearnedTab() {
           <div><button className="btn sm primary" disabled={!nq.trim() || !na.trim()} onClick={() => career.addBank(nq, na).then(() => { setNq(''); setNa(''); void load() }).catch((e) => toast((e as Error).message, 'error'))}>Add</button></div>
         </div>
       </div>
-      {data?.items.length === 0 && <div className="empty">Nothing learned yet — it fills up as you review applications.</div>}
+      {data?.items.length === 0 && <div className="empty">Nothing learned yet. This fills up as you review applications.</div>}
       {data?.items.map((e) => (
         <div className="card" key={e.id} style={{ padding: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>

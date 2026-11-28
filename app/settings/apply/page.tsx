@@ -36,22 +36,22 @@ export default function ApplyAutomationPage() {
           <div className="stack" style={{ gap: 10 }}>
             <label className="toggle">
               <input type="radio" name="mode" checked={!a.headless} onChange={() => s.set('headless')(false)} />
-              <span><b>Visible window (recommended on a laptop)</b> — watch it fill, type into it, solve CAPTCHAs yourself.</span>
+              <span><b>Visible window (recommended on a laptop)</b>. Watch it fill, type into it, solve CAPTCHAs yourself.</span>
             </label>
             <label className="toggle">
               <input type="radio" name="mode" checked={a.headless} onChange={() => s.set('headless')(true)} />
-              <span><b>Headless (server)</b> — no window; you review screenshots. Sign-in and CAPTCHA pages will block.</span>
+              <span><b>Headless (server)</b>. No window; you review screenshots. Sign-in and CAPTCHA pages will block.</span>
             </label>
           </div>
           <h3 style={{ marginTop: 16 }}>Which browser</h3>
           <div className="stack" style={{ gap: 10 }}>
             <label className="toggle">
               <input type="radio" name="browser" checked={a.browser !== 'chrome'} onChange={() => s.set('browser')('chromium')} />
-              <span><b>Built-in Chromium (default)</b> — installed with the app.</span>
+              <span><b>Built-in Chromium (default)</b>. Installed with the app.</span>
             </label>
             <label className="toggle">
               <input type="radio" name="browser" checked={a.browser === 'chrome'} onChange={() => s.set('browser')('chrome')} />
-              <span><b>Your installed Google Chrome</b> — pick this if a careers site refuses the built-in browser (e.g. “Sign in with Google” says “This browser or app may not be secure”). It uses its own profile (not your everyday one), so sign in to those sites again after switching.</span>
+              <span><b>Your installed Google Chrome</b>. Pick this if a careers site refuses the built-in browser (e.g. “Sign in with Google” says “This browser or app may not be secure”). It uses its own profile (not your everyday one), so sign in to those sites again after switching.</span>
             </label>
           </div>
         </div>

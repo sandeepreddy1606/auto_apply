@@ -113,7 +113,7 @@ export default function ForgotPage() {
     <AuthLayout>
       {step === 'start' ? (
         <form className="auth-form" onSubmit={start} noValidate>
-          <AuthHeading title="Reset your password" sub="No problem — it happens. Choose how to verify it’s you." />
+          <AuthHeading title="Reset your password" sub="Choose how to prove it’s you." />
           {error && <Banner kind="error">{error}</Banner>}
           <Field label="Email">
             {(id) => (

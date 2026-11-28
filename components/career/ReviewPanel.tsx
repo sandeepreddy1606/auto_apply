@@ -178,11 +178,11 @@ export default function ReviewPanel({ d, reload }: { d: ApplyDetail; reload: () 
                       </span>
                     </div>
                     {!isOpen && <div className="fr-val">{display(val)}</div>}
-                    {a?.note && a.note !== 'pending-generation' && <div className="fr-note">{a.note}</div>}
+                    {a?.note && !a.note.startsWith('pending-') &&<div className="fr-note">{a.note}</div>}
                     {isOpen && editable && f.step === plan.step && (
                       <Editor f={f} value={val} onChange={(v) => setEdits({ ...edits, [f.id]: v })} />
                     )}
-                    {isOpen && editable && f.step !== plan.step && <div className="fr-note">On an earlier page — change it in the browser window if needed.</div>}
+                    {isOpen && editable && f.step !== plan.step && <div className="fr-note">On an earlier page. Change it in the browser window if needed.</div>}
                   </div>
                 )
               })}

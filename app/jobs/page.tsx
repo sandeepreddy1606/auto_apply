@@ -48,7 +48,7 @@ function AddJobSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (id: 
     setBusy(true)
     try {
       const r = await api.addJobByLink(url.trim())
-      toast(r.existing ? 'That job is already in your list.' : 'Job added — fetching its description…', 'success')
+      toast(r.existing ? 'That job is already in your list.' : 'Job added. Fetching its description…', 'success')
       onAdded(r.job_id)
     } catch (err) {
       toast((err as Error).message, 'error')

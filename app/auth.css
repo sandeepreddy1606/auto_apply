@@ -11,11 +11,9 @@
 
 .auth-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
 .auth-brand-mobile { margin-bottom: 28px; }
-.auth-mark {
-  width: 36px; height: 36px; border-radius: 10px;
-  display: inline-grid; place-items: center; font-size: 17px; color: #22121e;
-  background: linear-gradient(150deg, color-mix(in srgb, var(--zari) 80%, #fff), var(--zari) 55%, color-mix(in srgb, var(--zari) 78%, #000));
-}
+.auth-brand { font-family: var(--display); font-weight: 400; font-size: 21px; letter-spacing: 0; }
+.auth-mark { width: 26px; height: 11px; color: var(--gold-text); flex-shrink: 0; }
+.auth-hero .auth-mark { color: var(--zari); }
 
 @media (min-width: 960px) {
   .auth-page { grid-template-columns: minmax(380px, 1fr) minmax(480px, 1.1fr); }
@@ -23,23 +21,20 @@
     display: flex; align-items: center;
     padding: 56px clamp(40px, 6vw, 88px);
     color: var(--shell-text);
-    background:
-      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px),
-      repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 3px),
-      linear-gradient(165deg, var(--shell-2) 0%, var(--shell) 50%, color-mix(in srgb, var(--shell) 82%, #000) 100%);
-    border-right: 2px solid var(--zari);
+    position: relative;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--shell-2) 100%, #fff 5%) 0%, var(--shell) 46%, color-mix(in srgb, var(--shell) 88%, #000) 100%);
   }
-  .auth-hero-inner { max-width: 460px; }
-  .auth-hero h2 { font-family: var(--display); font-weight: 400; font-size: 44px; line-height: 1.08; letter-spacing: 0; margin: 34px 0 26px; color: var(--shell-text); }
-  .auth-points { list-style: none; display: grid; gap: 16px; }
-  .auth-points li { color: var(--shell-dim); font-size: 15px; line-height: 1.55; padding-left: 30px; position: relative; }
-  .auth-points li b { color: var(--shell-text); }
-  .auth-points li::before {
-    content: '✓'; position: absolute; left: 0; top: 1px;
-    width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
-    font-size: 11px; font-weight: 800; color: #22121e; background: var(--zari);
+  /* The same woven gold edge as the app's sidebar. */
+  .auth-hero::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: 8px;
+    background: var(--zari);
+    -webkit-mask: var(--temple-v) repeat-y left top / 8px 12px;
+    mask: var(--temple-v) repeat-y left top / 8px 12px;
   }
-  .auth-points b { color: var(--text); font-weight: 600; }
+  .auth-hero-inner { max-width: 470px; }
+  .auth-hero h2 { font-family: var(--display); font-weight: 400; font-size: 46px; line-height: 1.06; letter-spacing: 0; margin: 40px 0 30px; color: var(--shell-text); text-wrap: balance; }
+  .auth-points { list-style: none; display: grid; gap: 0; border-top: 1px solid var(--shell-line); }
+  .auth-points li { color: var(--shell-dim); font-size: 15.5px; line-height: 1.5; padding: 13px 0; border-bottom: 1px solid var(--shell-line); }
   .auth-foot { color: var(--shell-dim); font-size: 12.5px; margin-top: 40px; }
   .auth-hero .auth-brand { color: var(--shell-text); font-family: var(--display); font-weight: 400; font-size: 22px; }
   .auth-brand-mobile { display: none; }
@@ -125,13 +120,13 @@
 @keyframes aa-pulse { 50% { opacity: 0.5; } }
 
 /* ---------- account chip in the sidebar (on the silk) ---------- */
-.side-user { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--shell-line); padding-top: 10px; }
+.side-user { display: flex; align-items: center; gap: 2px; }
 .side-user-main {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
   background: none; border: 0; color: var(--shell-text); font: inherit; text-align: left;
-  padding: 6px; border-radius: 10px; cursor: pointer;
+  padding: 4px 0; cursor: pointer;
 }
-.side-user-main:hover { background: rgba(255, 255, 255, 0.08); }
+.side-user-main:hover b { color: var(--zari); }
 .avatar {
   width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
   display: grid; place-items: center; font-size: 12px; font-weight: 700;
@@ -152,4 +147,23 @@
 .device-list li > div { display: grid; gap: 2px; min-width: 0; }
 .device-list b { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .device-list small { font-size: 12px; }
+/* Sage & clay: the sign-in side panel is the same flat sage as the sidebar. */
+.auth-brand, .auth-hero .auth-brand { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spacing: -0.01em; }
+.auth-mark { width: 30px; height: 30px; padding: 10px 7px; border-radius: 9px; color: #fff; background: var(--accent); flex-shrink: 0; }
+@media (min-width: 960px) {
+  .auth-hero { color: var(--shell-text); background: var(--shell); border-right: 1px solid var(--shell-line); }
+  .auth-hero::after { display: none; }
+  .auth-hero .auth-brand, .auth-hero h2 { color: var(--shell-text); }
+  .auth-hero h2 { font-family: var(--display); font-weight: 600; font-size: 42px; line-height: 1.1; letter-spacing: -0.02em; }
+  .auth-points { border-top-color: var(--shell-line); }
+  .auth-points li { color: var(--shell-dim); border-bottom-color: var(--shell-line); font-size: 15px; }
+  .auth-foot { color: var(--shell-dim); }
+}
+.auth-heading h1 { font-family: var(--display); font-weight: 600; letter-spacing: -0.015em; }
+.side-signout:hover { background: var(--shell-2); }
+.side-user { border-top: 1px solid var(--shell-line); padding-top: 10px; margin: 0 -2px; }
+.side-user-main { padding: 4px 8px; color: var(--shell-text); }
+.side-user-main:hover b { color: var(--accent-text); }
+.side-user-text b { font-weight: 700; font-size: 13.5px; }
+
 .pill-now { font-size: 10.5px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 8px; border-radius: 6px; }

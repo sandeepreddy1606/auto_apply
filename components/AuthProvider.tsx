@@ -11,7 +11,7 @@ import type { ReactNode } from 'react'
 
 import type { AuthStatus, AuthUser, SignedIn } from '@/lib/api'
 import { UNAUTHORIZED_EVENT, api } from '@/lib/api'
-import { BoltIcon } from '@/components/Icons'
+import BrandMark from '@/components/BrandMark'
 
 export const AUTH_ROUTES = ['/login', '/signup', '/forgot']
 export const isAuthRoute = (p: string) => AUTH_ROUTES.some((r) => p === r || p.startsWith(`${r}/`))
@@ -133,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 function Splash({ offline }: { offline: boolean }) {
   return (
     <div className="auth-splash" aria-busy="true">
-      <div className="auth-mark"><BoltIcon fill="currentColor" strokeWidth={0} style={{ width: 17, height: 17 }} /></div>
+      <BrandMark className="auth-mark" />
       <p className="muted">{offline ? 'Waiting for the server to start…' : 'Loading…'}</p>
     </div>
   )

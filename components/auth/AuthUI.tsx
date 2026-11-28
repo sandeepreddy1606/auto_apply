@@ -4,7 +4,7 @@
 import Link from 'next/link'
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { BoltIcon } from '@/components/Icons'
+import BrandMark from '@/components/BrandMark'
 
 export function AuthLayout({ children }: { children: ReactNode }) {
   return (
@@ -12,21 +12,21 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <section className="auth-hero" aria-hidden="false">
         <div className="auth-hero-inner">
           <div className="auth-brand">
-            <span className="auth-mark"><BoltIcon fill="currentColor" strokeWidth={0} style={{ width: 17, height: 17 }} /></span>
+            <BrandMark className="auth-mark" />
             <span>Auto Apply</span>
           </div>
-          <h2>Your job search, on autopilot — with you in control.</h2>
+          <h2>It finds the job and fills the form. You press submit.</h2>
           <ul className="auth-points">
-            <li><b>Every job in one place.</b> Openings from the career pages you watch, ranked for your profile.</li>
-            <li><b>A tailored resume per job.</b> ATS-friendly LaTeX you can edit before it’s sent.</li>
-            <li><b>Autofill you can review.</b> Nothing is submitted until you approve it.</li>
+            <li>Reads the career pages you choose and ranks every opening against your resume.</li>
+            <li>Writes a resume for each job in LaTeX you can edit.</li>
+            <li>Fills the application in a browser and stops for you before anything is sent.</li>
           </ul>
-          <p className="auth-foot">Your data stays on this computer.</p>
+          <p className="auth-foot">Everything stays on this computer.</p>
         </div>
       </section>
       <main className="auth-main">
         <div className="auth-brand auth-brand-mobile">
-          <span className="auth-mark"><BoltIcon fill="currentColor" strokeWidth={0} style={{ width: 17, height: 17 }} /></span>
+          <BrandMark className="auth-mark" />
           <span>Auto Apply</span>
         </div>
         <div className="auth-panel">{children}</div>

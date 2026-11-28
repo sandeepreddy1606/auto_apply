@@ -49,7 +49,7 @@ export default function SetupPage() {
       if (c.fix.kind === 'install') {
         if (!window.confirm(`Install ${c.label}? This runs a fixed installer on your machine and may take several minutes.`)) return
         await career.install(c.fix.target)
-        toast('Installer started — the log appears below.', 'info')
+        toast('Installer started. The log appears below.', 'info')
       } else if (c.fix.target === 'restart_worker') {
         await career.restartWorker()
         toast('Worker restarting…', 'info')
@@ -70,7 +70,7 @@ export default function SetupPage() {
       {err && <div className="err-box">{err}</div>}
       {checks && (
         <div className={failing ? 'warn-box' : 'ok-box'} style={{ marginBottom: 14 }}>
-          {failing ? `${failing} item${failing > 1 ? 's' : ''} need attention. Work top to bottom.` : 'All set — you can tailor, fill and submit.'}
+          {failing ? `${failing} item${failing > 1 ? 's' : ''} need attention. Work top to bottom.` : 'All set. You can tailor, fill and submit.'}
           {queue.queued ? ` · ${queue.queued} background task(s) queued` : ''}
         </div>
       )}

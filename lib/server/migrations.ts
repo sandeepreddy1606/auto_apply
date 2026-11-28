@@ -347,6 +347,20 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       }
     },
   },
+  {
+    id: 11,
+    name: 'ai calls: model, tokens and cost for the Claude API budget',
+    async up({ d }) {
+      for (const col of ['model TEXT', 'input_tokens INTEGER', 'output_tokens INTEGER', 'cost_usd REAL']) {
+        try {
+          await d.run(`ALTER TABLE llm_calls ADD COLUMN ${col}`)
+        } catch {
+          /* column exists (re-run) */
+        }
+      }
+      await d.run('CREATE INDEX IF NOT EXISTS idx_llm_calls_at ON llm_calls(at)')
+    },
+  },
 ]
 
 export async function runMigrations(d: MigrationDriver, pg: boolean): Promise<number[]> {

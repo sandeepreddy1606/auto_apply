@@ -259,3 +259,43 @@ export const ClockIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 7.5V12l3 2" />
   </svg>
 )
+
+export const BookIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+    <path d="M6.5 2.5H20v19H6.5A2.5 2.5 0 0 1 4 19V5a2.5 2.5 0 0 1 2.5-2.5z" />
+    <line x1="8.5" y1="7" x2="15.5" y2="7" />
+  </svg>
+)
+
+export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+    <line x1="12" y1="17.5" x2="12" y2="21" />
+  </svg>
+)
+
+export const CodeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M8.5 7 3.5 12l5 5" />
+    <path d="m15.5 7 5 5-5 5" />
+    <line x1="13.5" y1="4.5" x2="10.5" y2="19.5" />
+  </svg>
+)
+
+export const LayersIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M12 3 2.5 8 12 13l9.5-5z" />
+    <path d="m2.5 12.5 9.5 5 9.5-5" />
+    <path d="m2.5 16.5 9.5 5 9.5-5" />
+  </svg>
+)
+
+export const ExternalIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M14 4h6v6" />
+    <line x1="20" y1="4" x2="11" y2="13" />
+    <path d="M19 14v4.5A1.5 1.5 0 0 1 17.5 20h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10" />
+  </svg>
+)

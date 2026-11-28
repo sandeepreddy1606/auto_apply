@@ -46,9 +46,10 @@ export const SUGGESTED_COMPANIES: SuggestedCompany[] = [
   { name: 'Groww', url: 'https://boards.greenhouse.io/groww', about: 'Investing' },
   { name: 'Harvey', url: 'https://jobs.ashbyhq.com/harvey', about: 'AI for legal' },
   { name: 'Zuora', url: 'https://boards.greenhouse.io/zuora', about: 'Billing software' },
-  { name: 'Skyflow', url: 'https://jobs.ashbyhq.com/skyflow', about: 'Data privacy' },
   { name: 'Observe.AI', url: 'https://boards.greenhouse.io/observeai', about: 'AI for contact centres' },
   { name: 'Samsara', url: 'https://boards.greenhouse.io/samsara', about: 'IoT operations' },
   { name: 'Kenko', url: 'https://jobs.lever.co/kenko', about: 'Health plans' },
-  { name: 'Cursor', url: 'https://jobs.ashbyhq.com/cursor', about: 'AI code editor' },
+  // Not listed: Cursor and Skyflow. Their Ashby API lists jobs, but their
+  // hosted Ashby pages are switched off (checked 2026-11-25), so the form
+  // can't be opened there.
 ]

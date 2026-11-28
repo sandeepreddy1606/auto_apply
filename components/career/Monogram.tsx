@@ -17,7 +17,7 @@ function toneOf(name: string): number {
 
 export default function Monogram({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
   return (
-    <span className={`mono t${toneOf(name)} ${size}`} aria-hidden="true">
+    <span className={`mgram t${toneOf(name)} ${size}`} aria-hidden="true">
       {initialsOf(name)}
     </span>
   )

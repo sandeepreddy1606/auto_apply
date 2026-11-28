@@ -52,7 +52,7 @@ export const NEXT_STEP: Partial<Record<SessionStatus, string>> = {
   reviewing: 'Check the answers and submit',
   blocked: 'Sign in on the site, then continue',
   unconfirmed: 'Tell us whether it went through',
-  failed: 'It stopped — try again',
+  failed: 'It stopped. Try again',
 }
 
 /** Statuses that wait on you (vs. running on their own). */
@@ -250,7 +250,7 @@ export function Breakdown({ b }: { b: ScoreBreakdown }) {
           <b>{k}</b>
           <span className="small">{d || `${Math.round(v * 100)}%`}</span>
           <div className="bar">
-            <i style={{ width: `${Math.round(v * 100)}%`, background: v >= 0.8 ? 'var(--t0)' : v >= 0.5 ? 'var(--t2)' : 'var(--t1)' }} />
+            <i style={{ width: `${Math.round(v * 100)}%`, background: v >= 0.8 ? 'var(--green)' : v >= 0.5 ? 'var(--amber)' : 'var(--red)' }} />
           </div>
         </div>
       ))}

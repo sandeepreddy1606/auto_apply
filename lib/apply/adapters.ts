@@ -86,10 +86,26 @@ export async function formFieldCount(page: Page): Promise<number> {
 }
 
 /**
+ * Wait until the page (or a frame) shows at least `min` form controls.
+ * Ashby, Workable and most company sites draw the form with JavaScript a
+ * second or two after the page has "loaded".
+ */
+export async function waitForForm(page: Page, timeoutMs = 12_000, min = 1): Promise<boolean> {
+  const until = Date.now() + timeoutMs
+  for (;;) {
+    if ((await formFieldCount(page)) >= min) return true
+    if (Date.now() >= until) return false
+    await page.waitForTimeout(400)
+  }
+}
+
+/**
  * Click the job page's "Apply" (a button or a plain link) and follow it,
  * including into a new tab. Returns the page the form is on.
  */
 export async function revealForm(page: Page): Promise<Page> {
+  // Give a script-drawn page a moment to show either its form or its "Apply".
+  await waitForForm(page, 4_000, 3)
   if ((await formFieldCount(page)) >= 3) return page
   const target = await findByText(page, APPLY_TEXT, `${BUTTONS}, a[href]`)
   if (!target) return page
@@ -100,6 +116,7 @@ export async function revealForm(page: Page): Promise<Page> {
   const opened = await popup
   const next = opened ?? page
   await settle(next)
+  await waitForForm(next, 10_000)
   return next
 }
 
@@ -169,6 +186,7 @@ const lever: AtsAdapter = {
     const target = /\/apply\/?$/.test(url) ? url : `${url.replace(/\/+$/, '')}/apply`
     await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 45_000 })
     await settle(page)
+    await waitForForm(page, 12_000, 3)
     return page
   },
   async submit(page) {
@@ -191,6 +209,13 @@ const ashby: AtsAdapter = {
     const target = /\/application\/?$/.test(url) ? url : `${url.replace(/\/+$/, '')}/application`
     await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 45_000 })
     await settle(page)
+    // Ashby is a single-page app: the form appears ~2 s after load.
+    if (!(await waitForForm(page, 15_000, 3))) {
+      const h1 = await page.locator('h1').first().innerText({ timeout: 1_000 }).catch(() => '')
+      if (/page not found/i.test(h1)) {
+        throw new Error('This company has switched off its Ashby job page. Apply on the company’s own careers site instead.')
+      }
+    }
     return page
   },
   async submit(page) {
@@ -207,6 +232,7 @@ const workable: AtsAdapter = {
     const target = /\/apply\/?$/.test(url) ? url : `${url.replace(/\/+$/, '')}/apply/`
     await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 45_000 })
     await settle(page)
+    await waitForForm(page, 15_000, 3)
     return page
   },
 }
@@ -217,14 +243,34 @@ export function adapterFor(atsType: string | null, url: string): AtsAdapter {
   return ADAPTERS.find((a) => a.type === atsType) ?? ADAPTERS.find((a) => a.matches(url)) ?? generic
 }
 
-/** A challenge the user must solve (visible CAPTCHA frame / Cloudflare check). */
+async function anyVisible(page: Page, selector: string): Promise<boolean> {
+  for (const f of frames(page)) {
+    const loc = f.locator(selector)
+    const n = await loc.count().catch(() => 0)
+    for (let i = 0; i < n; i++) if (await loc.nth(i).isVisible().catch(() => false)) return true
+  }
+  return false
+}
+
+/**
+ * A challenge window the user must solve right now (reCAPTCHA image grid,
+ * hCaptcha challenge, Cloudflare check), on the page or inside an embedded
+ * form. The app never solves these; it stops and tells you.
+ */
 export async function captchaVisible(page: Page): Promise<boolean> {
-  const frames = page.locator(
-    'iframe[src*="recaptcha/api2/bframe"], iframe[src*="hcaptcha.com"][title*="challenge" i], iframe[src*="challenges.cloudflare.com"]',
-  )
-  const n = await frames.count()
-  for (let i = 0; i < n; i++) if (await frames.nth(i).isVisible().catch(() => false)) return true
+  if (await anyVisible(page, 'iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha.com"][title*="challenge" i], iframe[src*="challenges.cloudflare.com"]')) return true
   return /just a moment|verify you are human|checking your browser/i.test(await page.title().catch(() => ''))
+}
+
+/**
+ * An "I'm not a robot" box on the form itself (reCAPTCHA v2 / hCaptcha
+ * checkbox). Invisible reCAPTCHA has no box and needs nothing from you.
+ */
+export async function robotCheckOnForm(page: Page): Promise<boolean> {
+  return anyVisible(
+    page,
+    'iframe[src*="recaptcha/api2/anchor"]:not([src*="size=invisible"]), iframe[src*="recaptcha/enterprise/anchor"]:not([src*="size=invisible"]), iframe[src*="hcaptcha.com"][src*="checkbox"], iframe[src*="challenges.cloudflare.com/cdn-cgi/challenge-platform"][src*="turnstile"]',
+  )
 }
 
 /** Identity providers: always a sign-in step, never the application itself. */
@@ -247,12 +293,20 @@ export async function loginRequired(page: Page): Promise<boolean> {
   } catch {
     /* about:blank */
   }
-  if (IDP_HOST.test(host)) return true
-  const fields = await page.locator('input:visible:not([type=password]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=search])').count()
-  const files = await page.locator('input[type=file]').count()
-  const pw = await page.locator('input[type="password"]:visible').count()
+  // Count across frames: a company page often embeds the real form in an
+  // iframe, and its own page then has almost no inputs.
+  let fields = 0
+  let files = 0
+  let pw = 0
+  for (const f of frames(page)) {
+    fields += await f.locator('input:visible:not([type=password]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=search]), textarea:visible, select:visible').count().catch(() => 0)
+    files += await f.locator('input[type=file]').count().catch(() => 0)
+    pw += await f.locator('input[type="password"]:visible').count().catch(() => 0)
+  }
   if (pw) return fields <= 3 && !files
   if (fields > 2 || files) return false
+  // Checked after the form count: okta.com is also Okta's own careers site.
+  if (IDP_HOST.test(host)) return true
   if (LOGIN_PATH.test(path)) return true
   const heading = await page.locator('h1:visible, h2:visible').first().innerText({ timeout: 1_000 }).catch(() => '')
   return LOGIN_HEADING.test(heading.trim())

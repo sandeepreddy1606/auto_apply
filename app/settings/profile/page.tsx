@@ -54,7 +54,7 @@ export default function ProfilePage() {
     try {
       const { filled } = await api.fillProfileFromResume()
       await s.load()
-      toast(filled.length ? `Filled ${filled.length} field${filled.length > 1 ? 's' : ''} from your resume.` : 'Nothing to fill — every field your resume covers is already set.', 'success')
+      toast(filled.length ? `Filled ${filled.length} field${filled.length > 1 ? 's' : ''} from your resume.` : 'Nothing to fill. Every field your resume covers is already set.', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
     }
@@ -138,7 +138,7 @@ export default function ProfilePage() {
                   ✓ {resumeCheck.filename} ({resumeCheck.size_kb} KB)
                 </span>
               ) : (
-                <span className="error-text">File not found — check the path</span>
+                <span className="error-text">File not found. Check the path.</span>
               ))}
           </div>
           <div style={{ marginTop: 12 }}>

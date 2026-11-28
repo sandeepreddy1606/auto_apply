@@ -3,23 +3,20 @@
 /**
  * Overview: what changed, what needs you, and how the search is going.
  *
- *   Shortlist      the three best matches, each one tap from applying
- *   Figures        new matches, in progress, applied, interviews
- *   Needs you      applications waiting on an answer, a sign-in or a decision
- *   More matches   the next best-scoring open jobs
- *   New matches    jobs found per day, last 30 days (single series, hover for counts)
- *   Pipeline       found → started → applied → screening → interview → offer
- *   Get set up     only until the basics are done
+ *   Headline        the one thing that matters most right now, as a sentence
+ *   Tally           new matches, in progress, applied, interviews, companies: one line
+ *   Waiting on you  applications stopped on an answer, a sign-in or a decision
+ *   Best matches    the top three, one tap from applying, then the next six
+ *   Get set up      only until the basics are done
+ *   Per day         jobs found per day, last 30 days (only once there are some)
+ *   Match to offer  found → started → applied → heard back → interview → offer
  */
 import { useEffect, useMemo, useState } from 'react'
 
 import { NEXT_STEP, ScorePill } from '@/components/career/ui'
-import {
-  AlertIcon, ArrowRightIcon, BoltIcon, BriefcaseIcon, BuildingIcon, CheckIcon, ChevronRight, ClockIcon, PinIcon,
-} from '@/components/Icons'
+import { ArrowRightIcon, CheckIcon, ChevronRight, ClockIcon, PinIcon } from '@/components/Icons'
 import { useToast } from '@/components/Toast'
 import { useNavigate } from '@/components/Navigation'
-import { useAuth } from '@/components/AuthProvider'
 import { profileCompleteness } from '@/components/settings/shared'
 import { api } from '@/lib/api'
 import { career } from '@/lib/career-api'
@@ -37,9 +34,10 @@ function ago(iso: string | null | undefined): string {
   return `${Math.round(d / DAY)}d`
 }
 
-function greeting(): string {
-  const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+/** "One application", "3 new jobs". */
+function count(n: number, noun: string): string {
+  const words = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
+  return `${n < 10 ? words[n] : n} ${noun}${n === 1 ? '' : 's'}`
 }
 
 /** Applications that wait on you, with the next step (same wording as Applications). */
@@ -53,7 +51,6 @@ const TONE: Record<string, 'bad' | 'warn' | 'info'> = {
 }
 
 export default function HomePage() {
-  const { user } = useAuth()
   const navigate = useNavigate()
   const [summary, setSummary] = useState<CompanyJobsSummary | null>(null)
   const [sessions, setSessions] = useState<TrackerRow[] | null>(null)
@@ -152,35 +149,77 @@ export default function HomePage() {
         { done: !!settings.job_prefs?.target_roles?.length, title: 'Choose your target roles', sub: 'Only matching titles count as relevant', to: '/settings/preferences' },
         { done: (summary?.companies ?? 0) > 0, title: 'Watch a company’s career page', sub: 'Amazon, Google, Microsoft or any ATS board', to: '/companies' },
         { done: hasPdf, title: 'Upload your resume PDF', sub: 'Lets you apply before installing LaTeX', to: '/settings/resumes' },
-        { done: filled >= Math.min(total, 12), title: 'Complete your profile', sub: `${filled}/${total} fields — used to fill forms`, to: '/settings/profile' },
+        { done: filled >= Math.min(total, 12), title: 'Complete your profile', sub: `${filled} of ${total} fields, used to fill forms`, to: '/settings/profile' },
       ]
     : []
   const doneSteps = steps.filter((x) => x.done).length
-  const firstName = (user?.name || '').trim().split(/\s+/)[0]
+  const loaded = sessions !== null && summary !== null
+  const newMatched = summary?.new_matched ?? 0
+
+  // The page opens with the one thing that matters most right now, in words.
+  const headline = !loaded
+    ? ''
+    : attention.length
+      ? `${count(attention.length, 'application')} ${attention.length > 1 ? 'are' : 'is'} waiting on you.`
+      : newMatched
+        ? `${count(newMatched, 'new job')} ${newMatched > 1 ? 'match' : 'matches'} what you’re looking for.`
+        : top?.length
+          ? 'Nothing is waiting on you.'
+          : 'No matching jobs yet.'
 
   return (
     <div className="dash wide">
-      <header className="hero">
-        <div className="hero-top">
-          <div>
-            <h1 className="hero-title">{greeting()}{firstName ? `, ${firstName}` : ''}</h1>
-            <p className="hero-sub">
-              {summary?.new_matched
-                ? `${summary.new_matched} new job${summary.new_matched > 1 ? 's' : ''} match your profile${attention.length ? `, and ${attention.length} application${attention.length > 1 ? 's' : ''} need${attention.length > 1 ? '' : 's'} you.` : '.'}`
-                : attention.length
-                  ? `${attention.length} application${attention.length > 1 ? 's' : ''} need${attention.length > 1 ? '' : 's'} you.`
-                  : 'You’re all caught up.'}
-            </p>
-          </div>
-          <div className="row-actions" style={{ marginTop: 0 }}>
-            <button className="btn" onClick={() => navigate('/companies')}><BuildingIcon /> Companies</button>
-            <button className="btn" onClick={() => navigate('/jobs')}><BriefcaseIcon /> All jobs</button>
-          </div>
-        </div>
+      <header className="today">
+        <h1 className="today-title">{headline || ' '}</h1>
+        {loaded && (
+          <p className="tally">
+            <button onClick={() => navigate('/jobs')}><b>{newMatched}</b> new {newMatched === 1 ? 'match' : 'matches'}</button>
+            <button onClick={() => navigate('/tracker')}><b>{inProgress.length}</b> in progress</button>
+            <button onClick={() => navigate('/tracker')}>
+              <b>{appliedTotal}</b> applied{appliedWeek > 0 ? `, ${appliedWeek} this week` : ''}
+            </button>
+            {submitted.length > 0 && (
+              <button onClick={() => navigate('/tracker')}><b>{interviews}</b> {interviews === 1 ? 'interview' : 'interviews'}</button>
+            )}
+            <button onClick={() => navigate('/companies')}><b>{summary?.companies ?? 0}</b> {(summary?.companies ?? 0) === 1 ? 'company' : 'companies'} watched</button>
+          </p>
+        )}
+      </header>
+
+      <div className="dash-grid">
+        <div className="dash-col">
+          {attention.length > 0 && (
+            <section className="sheet-sec">
+              <div className="sec-head">
+                <h2>Waiting on you</h2>
+                <button className="sec-link" onClick={() => navigate('/tracker')}>All applications <ChevronRight /></button>
+              </div>
+              <div className="attn">
+                {attention.map((x) => {
+                  const tone = TONE[x.status]
+                  return (
+                    <button key={x.id} className="attn-row" onClick={() => navigate(`/apply/${x.id}`)}>
+                      <Monogram name={x.company_name} />
+                      <span className="at-body">
+                        <span className="at-title">{x.job_title}</span>
+                        <span className="at-sub">{x.company_name}, updated {ago(x.updated_at)} ago</span>
+                      </span>
+                      <span className={`at-step ${tone}`}>{NEXT_STEP[x.status] ?? ''}</span>
+                      <ChevronRight />
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
         {top && top.length > 0 && (
-          <section className="shortlist" aria-label="Best matches today">
-            <h2 className="shortlist-title">Best matches today</h2>
+          <section className="sheet-sec" aria-label="Best matches">
+            <div className="sec-head">
+              <h2>Best matches</h2>
+              <button className="sec-link" onClick={() => navigate('/jobs')}>All jobs <ChevronRight /></button>
+            </div>
+            <div className="shortlist">
             {top.slice(0, 3).map((j) => (
               <article key={j.id} className="pick">
                 <ScorePill score={j.match_score} breakdown={j.match_breakdown} size="lg" />
@@ -201,109 +240,51 @@ export default function HomePage() {
                     <button className="btn" onClick={() => navigate(`/apply/${j.session_id}`)}>Continue</button>
                   ) : (
                     <button className="btn primary" disabled={starting === j.id} onClick={() => void startApply(j.id)}>
-                      {starting === j.id ? <span className="spin" /> : <BoltIcon fill="currentColor" strokeWidth={0} />} Apply
+                      {starting === j.id && <span className="spin" />} Apply
                     </button>
                   )}
                 </div>
               </article>
             ))}
+            {top.slice(3).map((j) => (
+              <button key={j.id} className="match-row" onClick={() => navigate(`/jobs/${j.id}`)}>
+                <ScorePill score={j.match_score} breakdown={j.match_breakdown} size="sm" />
+                <span style={{ minWidth: 0 }}>
+                  <span className="mr-title">{j.title}</span>
+                  <span className="mr-sub">{j.company_name}{j.location ? `, ${j.location.split(',')[0]}` : ''}</span>
+                </span>
+                <span className="mr-time">{ago(j.posted_at || j.first_seen_at)}</span>
+              </button>
+            ))}
+            </div>
           </section>
         )}
 
-        <dl className="figures">
-          <button onClick={() => navigate('/jobs')}><dt>New matches</dt><dd>{summary ? summary.new_matched : '–'}</dd></button>
-          <button onClick={() => navigate('/tracker')}><dt>In progress</dt><dd>{sessions ? inProgress.length : '–'}</dd>{attention.length > 0 && <em className="warn">{attention.length} need you</em>}</button>
-          <button onClick={() => navigate('/tracker')}><dt>Applied</dt><dd>{sessions ? appliedTotal : '–'}</dd>{appliedWeek > 0 ? <em className="good">{appliedWeek} this week</em> : sessions && appliedTotal === 0 && <em>Submit one to start</em>}</button>
-          <button onClick={() => navigate('/tracker')}><dt>Interviews</dt><dd>{sessions ? interviews : '–'}</dd>{submitted.length > 0 ? <em>{Math.round((responded / submitted.length) * 100)}% heard back</em> : sessions && <em>Tracked once you apply</em>}</button>
-        </dl>
-      </header>
-
-      <div className="dash-grid">
-        <div className="dash-col">
-          <section className={`card needs-card ${attention.length ? "has-items" : ""}`}>
-            <div className="card-head">
-              <div>
-                <div className="card-title">Needs you</div>
-                <div className="card-sub">Applications waiting on an answer, a sign-in or a decision</div>
+        {top === null && <div className="skeleton" style={{ height: 180 }} />}
+        {top !== null && top.length === 0 && (
+          <section className="sheet-sec">
+            <div className="sec-head"><h2>Best matches</h2></div>
+            <div className="first-steps">
+              <p>
+                Jobs show up here once you’ve said which roles you want and picked a few companies to watch.
+                Their career pages are read every few hours, and only openings that fit your roles and resume are kept.
+              </p>
+              <div className="row-actions">
+                <button className="btn primary" onClick={() => navigate('/jobs')}>Choose roles</button>
+                <button className="btn" onClick={() => navigate('/companies')}>Pick companies</button>
               </div>
-              <button className="card-link" onClick={() => navigate('/tracker')}>All applications <ChevronRight /></button>
             </div>
-            {attention.length === 0 ? (
-              <div className="empty-state" style={{ padding: '18px 0 8px' }}>
-                <span className="es-icon"><CheckIcon /></span>
-                <b>Nothing needs you</b>
-                <p>Start an application from a job you like — the browser fills the form and stops before submitting.</p>
-              </div>
-            ) : (
-              <div className="attn">
-                {attention.map((x) => {
-                  const label = NEXT_STEP[x.status] ?? ''
-                  const tone = TONE[x.status]
-                  return (
-                    <button key={x.id} className="attn-row" onClick={() => navigate(`/apply/${x.id}`)}>
-                      <Monogram name={x.company_name} />
-                      <span className="at-body">
-                        <div className="at-title">{x.job_title}</div>
-                        <div className="at-sub"><span className={`at-reason ${tone}`}>{label}. </span>{x.company_name}, updated {ago(x.updated_at)} ago</div>
-                      </span>
-                      <span className={`pill ${tone}`}>{tone === 'bad' && <AlertIcon style={{ width: 12, height: 12 }} />}{label}</span>
-                      <ChevronRight />
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           </section>
-
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <div className="card-title">More matches</div>
-                <div className="card-sub">Next best fits for your roles, skills and experience</div>
-              </div>
-              <button className="card-link" onClick={() => navigate('/jobs')}>See all <ChevronRight /></button>
-            </div>
-            {top === null ? (
-              <div className="skeleton" style={{ height: 180 }} />
-            ) : top.length === 0 ? (
-              <div className="empty-state" style={{ padding: '18px 0 8px' }}>
-                <span className="es-icon"><BriefcaseIcon /></span>
-                <b>No matches yet</b>
-                <p>Two steps fill this: choose the roles you want, and watch a few companies. Matching jobs then appear here.</p>
-                <div className="row-actions" style={{ marginTop: 6, justifyContent: 'center' }}>
-                  <button className="btn primary sm" onClick={() => navigate('/jobs')}>Choose roles</button>
-                  <button className="btn sm" onClick={() => navigate('/companies')}>Add suggested companies</button>
-                </div>
-              </div>
-            ) : top.length <= 3 ? (
-              <p className="muted small">The shortlist above is everything above your relevance threshold right now.</p>
-            ) : (
-              <div>
-                {top.slice(3).map((j) => (
-                  <button key={j.id} className="match-row" onClick={() => navigate(`/jobs/${j.id}`)}>
-                    <ScorePill score={j.match_score} breakdown={j.match_breakdown} size="sm" />
-                    <span style={{ minWidth: 0 }}>
-                      <div className="mr-title">{j.title}</div>
-                      <div className="mr-sub">{j.company_name}{j.location ? `, ${j.location.split(',')[0]}` : ''}</div>
-                    </span>
-                    <span className="mr-time">{ago(j.posted_at || j.first_seen_at)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
+        )}
         </div>
 
         <div className="dash-col">
           {steps.length > 0 && doneSteps < steps.length && (
-            <section className="card">
-              <div className="card-head" style={{ marginBottom: 6 }}>
-                <div>
-                  <div className="card-title">Get set up</div>
-                  <div className="card-sub">{doneSteps} of {steps.length} done</div>
-                </div>
+            <section className="sheet-sec">
+              <div className="sec-head">
+                <h2>Get set up</h2>
+                <span className="sec-count">{doneSteps} of {steps.length}</span>
               </div>
-              <div className="progress-line"><i style={{ width: `${(doneSteps / steps.length) * 100}%` }} /></div>
               <div className="setup-list">
                 {steps.map((st) => (
                   <button key={st.title} className={`setup-step ${st.done ? 'done' : ''}`} onClick={() => navigate(st.to)}>
@@ -319,20 +300,12 @@ export default function HomePage() {
             </section>
           )}
 
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <div className="card-title">New matches per day</div>
-                <div className="card-sub">{total30} found in the last 30 days</div>
-              </div>
+          {total30 > 0 && (
+          <section className="sheet-sec">
+            <div className="sec-head">
+              <h2>New matches per day</h2>
+              <span className="sec-count">{total30} in 30 days</span>
             </div>
-            {total30 === 0 ? (
-              <p className="quiet-note">
-                Nothing new matched this month. Watching more companies widens the net —{' '}
-                <button className="link-btn" onClick={() => navigate('/companies')}>add suggested companies</button>.
-              </p>
-            ) : (
-            <>
             <div className="bars" role="img" aria-label={`New matching jobs per day over the last 30 days, ${total30} in total`}>
               {days.map((d) => (
                 <div key={d.key} className={`bar-col ${d.n ? '' : 'zero'}`}>
@@ -347,17 +320,14 @@ export default function HomePage() {
               <caption>New matching jobs per day</caption>
               <tbody>{days.filter((d) => d.n).map((d) => <tr key={d.key}><th>{d.label}</th><td>{d.n}</td></tr>)}</tbody>
             </table>
-            </>
-            )}
           </section>
+          )}
 
           {submitted.length > 0 && (
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <div className="card-title">Pipeline</div>
-                <div className="card-sub">From match to offer</div>
-              </div>
+          <section className="sheet-sec">
+            <div className="sec-head">
+              <h2>From match to offer</h2>
+              <span className="sec-count">{Math.round((responded / submitted.length) * 100)}% heard back</span>
             </div>
             <div className="pipeline">
               {pipeline.map(([label, n], i) => (

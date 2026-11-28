@@ -244,9 +244,9 @@ export default function ApplyPage({ params }: { params: Promise<{ sid: string }>
                   <time title={new Date(e.at).toLocaleString()}>{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
                   <span>
                     {EVENT_TEXT[e.type] ?? e.type.replace(/^status\./, '→ ').replace('_', ' ')}
-                    {e.data?.error ? <span className="muted"> — {String(e.data.error)}</span> : null}
-                    {e.type === 'stage.changed' && e.data?.stage ? <span className="muted"> — {String(e.data.stage)}</span> : null}
-                    {e.type === 'fill.step' ? <span className="muted"> — {String(e.data?.fields)} fields, {String(e.data?.needs_you)} need you</span> : null}
+                    {e.data?.error ? <span className="muted">: {String(e.data.error)}</span> : null}
+                    {e.type === 'stage.changed' && e.data?.stage ? <span className="muted">: {String(e.data.stage)}</span> : null}
+                    {e.type === 'fill.step' ? <span className="muted">: {String(e.data?.fields)} fields, {String(e.data?.needs_you)} need you</span> : null}
                   </span>
                 </div>
               ))}

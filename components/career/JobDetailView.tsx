@@ -132,7 +132,7 @@ export default function JobDetailView({ id, onChanged }: { id: number; onChanged
 
       {b?.excluded && <div className="warn-box" style={{ marginTop: 12 }}>Filtered out: {b.excluded}. You can still apply.</div>}
 
-      {job.active === 0 && <div className="warn-box" style={{ marginTop: 12 }}>This posting is no longer listed on the company’s site — it may have closed.</div>}
+      {job.active === 0 && <div className="warn-box" style={{ marginTop: 12 }}>This posting is no longer listed on the company’s site. It may have closed.</div>}
 
       {job.siblings && job.siblings.length > 0 && (
         <div className="small" style={{ marginTop: 10, color: 'var(--dim)' }}>
@@ -153,7 +153,7 @@ export default function JobDetailView({ id, onChanged }: { id: number; onChanged
 
       {job.keywords && (job.keywords.required.length > 0 || job.keywords.preferred.length > 0) && (
         <div style={{ marginBottom: 12 }}>
-          <div className="small muted" style={{ marginBottom: 6 }}>Skills in this job — gold ones are on your resume</div>
+          <div className="small muted" style={{ marginBottom: 6 }}>Skills in this job. Gold ones are on your resume.</div>
           <div className="kw">
             {[...job.keywords.required, ...job.keywords.preferred].map((k) => (
               <span key={k} className={b?.skills_have.includes(k) ? 'have' : 'miss'}>

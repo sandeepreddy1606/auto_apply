@@ -22,26 +22,17 @@ import * as settingsStore from '@/lib/server/settings'
 import { findTool, runTool } from '@/lib/setup/tools'
 import type { AiConfig } from '@/lib/types'
 
-export interface LlmRequest {
-  purpose: string
-  system: string
-  prompt: string
-  schema: object
-}
+import { apiKeyConfigured, runAnthropic } from './anthropic'
+import { LlmError } from './errors'
+import type { LlmRequest } from './errors'
+import { MODELS, routeFor } from './models'
+
+export { LlmError }
+export type { LlmRequest }
 
 export type LlmResult<T> =
   | { kind: 'data'; data: T; callId: number; cached: boolean }
   | { kind: 'manual'; callId: number; reason: string }
-
-export class LlmError extends Error {
-  code: 'not_installed' | 'not_logged_in' | 'limit' | 'cap' | 'timeout' | 'invalid' | 'failed'
-
-  constructor(code: LlmError['code'], message: string) {
-    super(message)
-    this.name = 'LlmError'
-    this.code = code
-  }
-}
 
 export const inputHash = (r: LlmRequest): string =>
   crypto.createHash('sha256').update(`${r.purpose}\n${r.system}\n${r.prompt}\n${JSON.stringify(r.schema)}`).digest('hex')
@@ -143,14 +134,30 @@ export async function runClaudeCode(
   }
 }
 
-async function callsToday(): Promise<number> {
-  const since = new Date()
-  since.setHours(0, 0, 0, 0)
+async function callsToday(provider = 'claude-code'): Promise<number> {
   const r = await sql.one(
-    "SELECT COUNT(*) AS n FROM llm_calls WHERE provider = 'claude-code' AND at >= ? AND status != 'cached'",
-    [since.toISOString()],
+    "SELECT COUNT(*) AS n FROM llm_calls WHERE provider = ? AND at >= ? AND status != 'cached'",
+    [provider, startOfToday()],
   )
   return Number(r?.n ?? 0)
+}
+
+const startOfToday = (): string => {
+  const since = new Date()
+  since.setHours(0, 0, 0, 0)
+  return since.toISOString()
+}
+
+/** Claude API spend today, in USD. */
+export async function spentTodayUsd(): Promise<number> {
+  const r = await sql.one("SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM llm_calls WHERE provider = 'anthropic-api' AND at >= ?", [startOfToday()])
+  return Number(r?.usd ?? 0)
+}
+
+/** The server's daily Claude API budget in USD (AI_DAILY_BUDGET_USD, default 5). */
+export function dailyBudgetUsd(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.AI_DAILY_BUDGET_USD)
+  return Number.isFinite(n) && n > 0 ? n : 5
 }
 
 async function logCall(fields: {
@@ -163,10 +170,14 @@ async function logCall(fields: {
   ok: boolean
   ms?: number
   error?: string | null
+  model?: string | null
+  inputTokens?: number | null
+  outputTokens?: number | null
+  costUsd?: number | null
 }): Promise<number> {
   return sql.insert(
-    'INSERT INTO llm_calls (provider, purpose, input_hash, prompt, system_prompt, schema, output, status, ok, duration_ms, error, at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO llm_calls (provider, purpose, input_hash, prompt, system_prompt, schema, output, status, ok, duration_ms, error, at, model, input_tokens, output_tokens, cost_usd) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       fields.provider,
       fields.purpose,
@@ -180,8 +191,55 @@ async function logCall(fields: {
       fields.ms ?? null,
       fields.error ?? null,
       new Date().toISOString(),
+      fields.model ?? null,
+      fields.inputTokens ?? null,
+      fields.outputTokens ?? null,
+      fields.costUsd ?? null,
     ],
   )
+}
+
+/** The Claude API path: route → budget check → call (one retry on bad output) → log with cost. */
+async function generateViaApi<T>(
+  req: LlmRequest,
+  validate: (raw: unknown) => T,
+  ai: AiConfig,
+  hash: string,
+  toManual: (reason: string) => Promise<LlmResult<T>>,
+): Promise<LlmResult<T>> {
+  const route = routeFor(req.purpose)
+  const budget = dailyBudgetUsd()
+  if ((await spentTodayUsd()) >= budget) {
+    if (ai.fallback_manual) return toManual(`Today’s AI budget ($${budget}) is used up.`)
+    throw new LlmError('cap', `Today’s AI budget ($${budget}) is used up. It resets at midnight.`)
+  }
+  const started = Date.now()
+  let lastErr: LlmError | null = null
+  let spent = 0
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const prompt = attempt === 0 || !lastErr ? req.prompt : `${req.prompt}\n\nYour previous answer was rejected: ${lastErr.message}\nReturn corrected JSON only.`
+      const r = await runAnthropic({ ...req, prompt }, route, ai.timeout_s * 1000)
+      spent += r.costUsd
+      const data = validate(r.data)
+      const callId = await logCall({
+        provider: 'anthropic-api', purpose: req.purpose, hash, req, output: r.data, status: 'done', ok: true, ms: Date.now() - started,
+        model: r.model, inputTokens: r.usage.input_tokens + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0),
+        outputTokens: r.usage.output_tokens, costUsd: spent,
+      })
+      return { kind: 'data', data, callId, cached: false }
+    } catch (e) {
+      spent += (e as { costUsd?: number }).costUsd ?? 0
+      lastErr = e instanceof LlmError ? e : new LlmError('invalid', (e as Error).message)
+      if (lastErr.code !== 'invalid') break
+    }
+  }
+  await logCall({
+    provider: 'anthropic-api', purpose: req.purpose, hash, req, status: 'failed', ok: false, ms: Date.now() - started,
+    error: lastErr?.message ?? 'failed', model: MODELS[route.tier].id, costUsd: spent,
+  })
+  if (ai.fallback_manual && lastErr && lastErr.code !== 'invalid') return toManual(`Claude API: ${lastErr.message}`)
+  throw lastErr ?? new LlmError('failed', 'AI call failed')
 }
 
 /**
@@ -217,9 +275,7 @@ export async function generateJson<T>(
   }
 
   if (ai.provider === 'manual') return toManual('Manual mode is selected in Settings → AI.')
-  if (ai.provider === 'anthropic-api') {
-    return toManual('The API-key provider isn’t available in this build; using manual mode.')
-  }
+  if (ai.provider === 'anthropic-api') return generateViaApi(req, validate, ai, hash, toManual)
 
   if ((await callsToday()) >= ai.daily_cap) {
     if (ai.fallback_manual) return toManual(`Daily AI cap (${ai.daily_cap}) reached.`)
@@ -291,9 +347,49 @@ export async function getCall(callId: number): Promise<{
   }
 }
 
+async function apiStatus(test: boolean): Promise<ProviderStatus> {
+  const base = {
+    provider: 'anthropic-api',
+    version: null,
+    calls_today: await callsToday('anthropic-api').catch(() => 0),
+    spent_today_usd: await spentTodayUsd().catch(() => 0),
+    budget_usd: dailyBudgetUsd(),
+  }
+  if (!apiKeyConfigured()) return { ...base, ok: false, detail: 'ANTHROPIC_API_KEY is not set on the server.' }
+  if (!test) return { ...base, ok: true, detail: 'API key found. Run Test to confirm it works.' }
+  try {
+    const r = await runAnthropic(
+      {
+        purpose: 'test',
+        system: 'Reply only with data matching the schema.',
+        prompt: 'Return {"ok": true}.',
+        schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+      },
+      routeFor('test'),
+      30_000,
+    )
+    const ok = (r.data as { ok?: boolean })?.ok === true
+    return { ...base, ok, detail: ok ? `Claude API answering (${r.model}) ✓` : 'Unexpected answer from the Claude API' }
+  } catch (e) {
+    return { ...base, ok: false, detail: (e as Error).message }
+  }
+}
+
 /** For Settings → AI: installed? signed in? (a tiny real call) */
-export async function providerStatus(test = false): Promise<{ provider: string; ok: boolean; detail: string; version: string | null; calls_today: number }> {
+export interface ProviderStatus {
+  provider: string
+  ok: boolean
+  detail: string
+  version: string | null
+  calls_today: number
+  /** Claude API only. */
+  spent_today_usd?: number
+  budget_usd?: number
+}
+
+export async function providerStatus(test = false): Promise<ProviderStatus> {
   const ai = settingsStore.load().ai
+  if (ai.provider === 'anthropic-api') return apiStatus(test)
   const calls = await callsToday().catch(() => 0)
   if (ai.provider === 'manual') return { provider: 'manual', ok: true, detail: 'Manual copy/paste mode', version: null, calls_today: calls }
   const bin = claudePath(ai)

@@ -9,6 +9,7 @@
 import type { Locator, Page } from 'playwright'
 
 import { frames } from './adapters'
+import { matchOption, pickPlace } from './resolve'
 
 import type { AnswerValue, FormField } from '@/lib/types'
 
@@ -100,7 +101,29 @@ export const EXTRACT_SCRIPT = `((prefix) => {
     }
     const id = prefix + (++n)
     el.setAttribute('data-aa-id', id)
-    const label = labelFor(el)
+    let label = labelFor(el)
+    // Upload boxes are often labelled by their button ("Attach", "Upload
+    // file"): use the group's own heading (Resume/CV, Cover Letter) instead,
+    // so a cover-letter box is never mistaken for the resume.
+    // Only labels that are nothing but a button's words ("Attach", "Upload
+    // file"), never a real one like "Upload your resume".
+    const GENERIC_FILE = /^(attach|attach file|upload|upload file|upload a file|choose file|choose a file|select file|browse|browse files|drop files? here|or drag.*|drag and drop.*|enter manually|paste|type it|dropbox|google drive|or)\\.?$/i
+    if (type === 'file' && (!label || GENERIC_FILE.test(label))) {
+      let better = ''
+      let p = el.parentElement
+      for (let i = 0; i < 5 && p && !better; i++, p = p.parentElement) {
+        // A heading-like label first (id="upload-label-resume"), then any label.
+        for (const sel of ['[id*="label"], legend, h3, h4, [class*="label"]', 'label']) {
+          for (const c of p.querySelectorAll(sel)) {
+            const t = textOf(c)
+            if (t && !c.contains(el) && !GENERIC_FILE.test(t) && t.length < 80) { better = t; break }
+          }
+          if (better) break
+        }
+      }
+      const human = (el.id || el.name || '').replace(/^_?systemfield_/, '').replace(/[_-]+/g, ' ').trim()
+      label = better || human || label
+    }
     let kind = 'text'
     let options = []
     if (tag === 'textarea') kind = 'textarea'
@@ -114,6 +137,30 @@ export const EXTRACT_SCRIPT = `((prefix) => {
     const ml = Number(el.getAttribute('maxlength'))
     fields.push({ id, kind, input_type: type, label, name: el.name || el.id || '', required: requiredOf(el, label), options,
       max_length: ml > 0 ? ml : null, multiple: !!el.multiple, step: 0 })
+  }
+  // Yes/No answered with plain buttons (Ashby): two or three buttons side by
+  // side, read as one radio question.
+  const YN = /^(yes|no|n\\/a|not applicable)$/i
+  const seenQ = new Set()
+  for (const b of document.querySelectorAll('button')) {
+    if (b.hasAttribute('data-aa-id') || !visible(b) || !/^(yes|no)$/i.test(textOf(b))) continue
+    const group = b.parentElement ? Array.from(b.parentElement.querySelectorAll(':scope > button')) : []
+    if (group.length < 2 || group.length > 3 || !group.every((g) => YN.test(textOf(g)))) continue
+    let lab = null
+    let p = b.parentElement
+    for (let i = 0; i < 6 && p && !lab; i++, p = p.parentElement) {
+      const l = p.querySelector('label, legend, [class*="label"], [class*="question"], h3, h4')
+      if (l && !group.some((g) => l.contains(g)) && textOf(l)) lab = l
+    }
+    const q = lab ? textOf(lab) : ''
+    if (q && seenQ.has(q)) { group.forEach((g) => g.setAttribute('data-aa-id', 'dup')); continue }
+    seenQ.add(q)
+    const id = prefix + (++n)
+    group.forEach((g) => g.setAttribute('data-aa-id', id))
+    const raw = lab ? (lab.innerText || '') : ''
+    const required = /\\*/.test(raw) || !!(lab && /required/i.test(lab.className || '')) || !!b.closest('[class*="required"]')
+    fields.push({ id, kind: 'radio', input_type: 'buttons', label: q || 'Yes or no', name: '', required, options: group.map(textOf),
+      max_length: null, multiple: false, step: 0 })
   }
   return fields
 })`
@@ -148,6 +195,7 @@ async function pickOption(loc: Locator, want: string): Promise<number> {
   for (let i = 0; i < n; i++) {
     labels.push(
       (await loc.nth(i).evaluate((el) => {
+        if (el.tagName === 'BUTTON') return (el as HTMLElement).innerText.trim()
         const id = (el as HTMLInputElement).id
         const l = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : el.closest('label')
         return ((l as HTMLElement | null)?.innerText || (el as HTMLInputElement).value || '').trim()
@@ -179,7 +227,9 @@ export async function fillField(page: Page, field: FormField, value: AnswerValue
     case 'radio': {
       const i = await pickOption(loc, String(value))
       if (i < 0) return false
-      await loc.nth(i).check({ force: true })
+      // Button-style choices (Ashby Yes/No) are clicked, not checked.
+      if (field.input_type === 'buttons') await loc.nth(i).click()
+      else await loc.nth(i).check({ force: true })
       return true
     }
     case 'checkbox': {
@@ -205,15 +255,8 @@ export async function fillField(page: Page, field: FormField, value: AnswerValue
       }
       return any
     }
-    case 'combobox': {
-      const el = loc.first()
-      await el.click()
-      await el.fill('')
-      await el.pressSequentially(String(value), { delay: typingDelayMs })
-      await page.waitForTimeout(700)
-      await el.press('Enter')
-      return true
-    }
+    case 'combobox':
+      return pickInCombobox(page, loc.first(), String(Array.isArray(value) ? value[0] : value), typingDelayMs)
     default: {
       const el = loc.first()
       const v = String(value)
@@ -222,9 +265,138 @@ export async function fillField(page: Page, field: FormField, value: AnswerValue
       else await el.fill(v)
       // React-controlled inputs sometimes need a blur to commit.
       await el.blur().catch(() => {})
+      // A place box that only keeps a picked suggestion (Lever's "Current
+      // location") empties itself: pick the matching suggestion instead.
+      if (!(await el.inputValue().catch(() => v)) && (await looksLikePlaceBox(el))) return pickSuggestion(page, el, v, typingDelayMs)
       return true
     }
   }
+}
+
+// ---------- place boxes with a suggestion list (Lever location, Google Places) ----------
+
+const SUGGESTIONS = '[role="option"], .dropdown-location, .pac-item, [class*="suggestion"] li, [class*="autocomplete"] li, [class*="suggestion-item"]'
+
+async function looksLikePlaceBox(el: Locator): Promise<boolean> {
+  const sig = await el
+    .evaluate((e) => [e.id, (e as HTMLInputElement).name, e.className, e.getAttribute('aria-autocomplete'), e.getAttribute('placeholder')].join(' '))
+    .catch(() => '')
+  return /location|city|place|address|autocomplete|list/i.test(sig)
+}
+
+/** Type the city, then click the suggestion that is the same place. */
+async function pickSuggestion(page: Page, el: Locator, want: string, typingDelayMs: number): Promise<boolean> {
+  const city = want.split(',')[0].trim()
+  await el.click({ timeout: 4_000 })
+  await el.fill('')
+  await el.pressSequentially(city, { delay: Math.max(typingDelayMs, 30) })
+  const until = Date.now() + 5_000
+  while (Date.now() < until) {
+    for (const f of frames(page)) {
+      const loc = f.locator(SUGGESTIONS)
+      const seen = (await loc
+        .evaluateAll((els) => els.map((e) => {
+          const r = e.getBoundingClientRect()
+          return r.width > 0 && r.height > 0 ? ((e as HTMLElement).innerText || '').replace(/\s+/g, ' ').trim() : ''
+        }))
+        .catch(() => [])) as string[]
+      if (!seen.some(Boolean)) continue
+      const hit = pickPlace(want, seen.filter(Boolean)) ?? matchOption(want, seen.filter(Boolean))
+      if (!hit) return false
+      await loc.nth(seen.indexOf(hit)).click({ timeout: 4_000 })
+      return true
+    }
+    await page.waitForTimeout(250)
+  }
+  return false
+}
+
+// ---------- searchable dropdowns (react-select and friends) ----------
+
+interface OptionList {
+  loc: Locator
+  texts: string[]
+}
+
+/**
+ * The open dropdown's options: the listbox this control points at
+ * (aria-controls / aria-owns), else any visible role=option on the page.
+ */
+async function visibleOptions(page: Page, el: Locator): Promise<OptionList | null> {
+  const ctrl = (await el.getAttribute('aria-controls').catch(() => null)) || (await el.getAttribute('aria-owns').catch(() => null))
+  const scoped = ctrl ? `[id="${ctrl.replace(/"/g, '\\"')}"] [role="option"]` : null
+  for (const f of frames(page)) {
+    for (const selector of scoped ? [scoped, '[role="listbox"] [role="option"]'] : ['[role="listbox"] [role="option"]', '[role="option"]']) {
+      const loc = f.locator(selector)
+      const seen = (await loc
+        .evaluateAll((els) => els.map((e) => {
+          const r = e.getBoundingClientRect()
+          return { t: ((e as HTMLElement).innerText || e.textContent || '').replace(/\s+/g, ' ').trim(), v: r.width > 0 && r.height > 0 }
+        }))
+        .catch(() => [])) as { t: string; v: boolean }[]
+      if (seen.some((o) => o.v && o.t)) return { loc, texts: seen.map((o) => (o.v ? o.t : '')) }
+    }
+  }
+  return null
+}
+
+async function waitOptions(page: Page, el: Locator, ms: number): Promise<OptionList | null> {
+  const until = Date.now() + ms
+  for (;;) {
+    const o = await visibleOptions(page, el)
+    if (o || Date.now() >= until) return o
+    await page.waitForTimeout(250)
+  }
+}
+
+/**
+ * Open a searchable dropdown and read its options without choosing one.
+ * Lists that only show options after you type (city search) return [].
+ */
+export async function comboboxOptions(page: Page, field: FormField): Promise<string[]> {
+  const el = (await locate(page, field.id)).first()
+  try {
+    await el.scrollIntoViewIfNeeded().catch(() => {})
+    await el.click({ timeout: 4_000 })
+    const o = await waitOptions(page, el, 1_500)
+    return o ? [...new Set(o.texts.filter(Boolean))].slice(0, 300) : []
+  } catch {
+    return []
+  } finally {
+    await el.press('Escape').catch(() => {})
+  }
+}
+
+/**
+ * Choose `want` in a searchable dropdown by clicking the option that matches
+ * it: first from the list as it opens, then after typing to filter it (for
+ * lists that search as you type). Never presses Enter on a guess; when no
+ * option matches, the box is cleared and left for you.
+ */
+async function pickInCombobox(page: Page, el: Locator, want: string, typingDelayMs: number): Promise<boolean> {
+  const choose = async (o: OptionList | null): Promise<boolean> => {
+    if (!o) return false
+    const texts = o.texts.filter(Boolean)
+    const hit = matchOption(want, texts) ?? (want.includes(',') ? pickPlace(want, texts) : null)
+    if (!hit) return false
+    const i = o.texts.indexOf(hit)
+    if (i < 0) return false
+    await o.loc.nth(i).scrollIntoViewIfNeeded().catch(() => {})
+    await o.loc.nth(i).click({ timeout: 4_000 })
+    return true
+  }
+  await el.scrollIntoViewIfNeeded().catch(() => {})
+  await el.click({ timeout: 4_000 })
+  if (await choose(await waitOptions(page, el, 1_200))) return true
+  // Search-as-you-type: filter by the answer (a place: by its city).
+  for (const query of want.includes(',') ? [want.slice(0, 40), want.split(',')[0].trim()] : [want.slice(0, 40)]) {
+    await el.fill('').catch(() => {})
+    await el.pressSequentially(query, { delay: Math.max(typingDelayMs, 25) })
+    if (await choose(await waitOptions(page, el, 4_000))) return true
+  }
+  await el.press('Escape').catch(() => {})
+  await el.fill('').catch(() => {})
+  return false
 }
 
 /** What the page currently holds for a field (read-back verification). */
@@ -233,6 +405,24 @@ export async function readField(page: Page, field: FormField): Promise<string> {
   const loc = all.first()
   try {
     if (field.kind === 'select') return await loc.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '')
+    if (field.kind === 'combobox') {
+      // react-select shows the choice beside the (emptied) search box.
+      return await loc.evaluate((el) => {
+        for (let p = el.parentElement, i = 0; p && i < 5; p = p.parentElement, i++) {
+          const v = p.querySelector('[class*="single-value"], [class*="singleValue"], [class*="multi-value__label"]')
+          if (v) return (v as HTMLElement).innerText.trim()
+        }
+        return (el as HTMLInputElement).value || ''
+      })
+    }
+    if (field.input_type === 'buttons') {
+      return await all.evaluateAll((els) =>
+        (els as HTMLElement[])
+          .filter((e) => e.getAttribute('aria-pressed') === 'true' || /(^|[^a-z])(active|selected|checked)/i.test(e.className))
+          .map((e) => e.innerText.trim())
+          .join(', '),
+      )
+    }
     if (field.kind === 'file') return await loc.evaluate((el) => (el as HTMLInputElement).files?.[0]?.name ?? '')
     if (field.kind === 'radio' || field.kind === 'checkbox') {
       return await all.evaluateAll((els) =>

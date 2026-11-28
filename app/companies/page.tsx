@@ -140,7 +140,7 @@ function CompanyRow({ c, onChanged, everyMin }: { c: Company; onChanged: () => v
           <>
             <button className="btn sm primary" onClick={() => navigate(`/jobs?company=${c.id}`)}>View jobs <ChevronRight /></button>
             <button className="btn sm" disabled={busy} onClick={() => run(() => api.scanCompany(c.id))}>{busy ? 'Scanning…' : 'Scan now'}</button>
-            <button className="btn sm" onClick={() => run(() => api.updateCompany(c.id, { paused: !c.paused }), c.paused ? 'Scanning resumed.' : 'Paused — it won’t be scanned automatically.')}>
+            <button className="btn sm" onClick={() => run(() => api.updateCompany(c.id, { paused: !c.paused }), c.paused ? 'Scanning resumed.' : 'Paused. It won’t be scanned automatically.')}>
               {c.paused ? 'Resume' : 'Pause'}
             </button>
             <select
@@ -211,7 +211,7 @@ export default function CompaniesPage() {
       const c = await api.addCompany(name.trim(), url.trim())
       setName('')
       setUrl('')
-      toast(`${c.name} added — scanning now. Its openings will appear in Jobs.`, 'success')
+      toast(`${c.name} added and scanning now. Its openings will appear in Jobs.`, 'success')
       load()
     } catch (err) {
       toast((err as Error).message, 'error')
@@ -262,7 +262,7 @@ export default function CompaniesPage() {
 
       <div className="settings-stack">
         <form className="card" onSubmit={add}>
-          <h3><BuildingIcon style={{ width: 17, height: 17 }} /> Watch a careers page</h3>
+          <h3>Watch a careers page</h3>
           <div className="add-company">
             <input value={name} placeholder="Company name, e.g. Stripe" onChange={(e) => setName(e.target.value)} aria-label="Company name" />
             <input value={url} placeholder="Careers page URL, e.g. boards.greenhouse.io/stripe" onChange={(e) => setUrl(e.target.value)} aria-label="Careers page URL" />
@@ -289,7 +289,7 @@ export default function CompaniesPage() {
         )}
         {companies && companies.length > 0 && (
           <div className="company-cards">
-            {totals.fails > 0 && <div className="warn-box">{totals.fails} compan{totals.fails === 1 ? 'y' : 'ies'} failed to scan — see the message on the row. Failed scans retry automatically, waiting longer each time.</div>}
+            {totals.fails > 0 && <div className="warn-box">{totals.fails} compan{totals.fails === 1 ? 'y' : 'ies'} failed to scan. The reason is on each one below. Failed scans retry automatically, waiting longer each time.</div>}
             {companies.map((c) => <CompanyRow key={c.id} c={c} onChanged={load} everyMin={cfg?.scan_interval_minutes ?? 180} />)}
           </div>
         )}
@@ -299,7 +299,7 @@ export default function CompaniesPage() {
           <p className="muted small" style={{ marginBottom: 12 }}>
             Every job is scored against your Job preferences and your resume. Amazon, Google and Microsoft are searched with your target roles and
             locations{prefs.roles.length ? <> (<b>{prefs.roles.join(', ')}</b>{prefs.locations.length ? <> in {prefs.locations.join(', ')}</> : null})</> : null}.{' '}
-            {!prefs.roles.length && <span className="warn-text">No target roles set — matching uses the titles on your resume. </span>}
+            {!prefs.roles.length && <span className="warn-text">No target roles set, so matching uses the titles on your resume. </span>}
             <button className="link-btn" onClick={() => navigate('/settings/preferences')}>{prefs.roles.length ? 'Change preferences' : 'Set roles & locations'}</button>
           </p>
           {cfg && (

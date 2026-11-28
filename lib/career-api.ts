@@ -18,6 +18,17 @@ import type {
   SetupCheck,
 } from '@/lib/types'
 
+/** Settings → AI status. The spend fields are present for the Claude API provider only. */
+export interface LlmStatus {
+  provider: string
+  ok: boolean
+  detail: string
+  version: string | null
+  calls_today: number
+  spent_today_usd?: number
+  budget_usd?: number
+}
+
 export interface Gate {
   ok: boolean
   reason: string | null
@@ -161,7 +172,7 @@ export const career = {
   setup: () => request<{ checks: SetupCheck[]; installs: Record<string, { running?: boolean; ok?: boolean; log?: string }>; queue: Record<string, number> }>('/api/setup/status'),
   install: (tool: string) => request<{ task_id: number }>(`/api/setup/install/${tool}`, post()),
   restartWorker: () => request('/api/setup/worker', post()),
-  llmStatus: () => request<{ provider: string; ok: boolean; detail: string; version: string | null; calls_today: number; last_test: { ok: boolean; detail: string; at: string } | null }>('/api/llm/status'),
-  llmTest: () => request<{ provider: string; ok: boolean; detail: string; version: string | null; calls_today: number }>('/api/llm/test', post()),
+  llmStatus: () => request<LlmStatus & { last_test: { ok: boolean; detail: string; at: string } | null; cascade: { free: number; ai: number; share: number } }>('/api/llm/status'),
+  llmTest: () => request<LlmStatus>('/api/llm/test', post()),
   openBrowser: (url?: string) => request('/api/browser/open-profile', post({ url })),
 }

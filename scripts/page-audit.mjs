@@ -84,11 +84,15 @@ try {
   const sid = firstId(await call('GET', '/api/apply'))
 
   // AUDIT_QUICK=1: only the click paths and interactions below.
-  const pages = process.env.AUDIT_QUICK === '1' ? [] : [
+  // Extra pages for this run only, e.g. AUDIT_EXTRA=/interviews/<id> for a seeded session.
+  const extra = (process.env.AUDIT_EXTRA || '').split(',').map((p) => p.trim()).filter(Boolean)
+  const pages = process.env.AUDIT_QUICK === '1' ? extra : [
     '/', '/jobs', jobId && `/jobs/${jobId}`, sid && `/apply/${sid}`, '/tracker', '/companies', '/companies?tab=watched', '/companies/manage',
     '/settings', '/settings/setup', '/settings/profile', '/settings/preferences', '/settings/resume', '/settings/resume?tab=issues',
     '/settings/resume?tab=facts', '/settings/resume?tab=skills', '/settings/resume?tab=output', '/settings/resumes', '/settings/answers',
     '/settings/ai', '/settings/apply', '/settings/email', '/settings/security',
+    '/courses', '/courses/dsa', '/courses/dsa/variable-window', '/courses/system-design', '/courses/system-design/news-feed', '/interviews',
+    ...extra,
   ].filter(Boolean)
 
   const report = []
@@ -137,7 +141,7 @@ try {
         if (!authed && info.url !== p.split('?')[0] && !info.url.startsWith(p)) issues.push(`redirected to ${info.url}`)
         if (authed && /^\/(login|signup)/.test(info.url)) issues.push(`bounced to ${info.url}`)
         const name = `${vw}${p.replace(/[/?=&]+/g, '_') || '_home'}`.slice(0, 80)
-        await page.screenshot({ path: path.join(out, `${name}.png`) }).catch(() => {})
+        await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: process.env.AUDIT_FULL === '1' }).catch(() => {})
         report.push({ vw, page: p, issues: [...new Set(issues)] })
         await page.close()
       }
@@ -240,10 +244,12 @@ try {
     await page.screenshot({ path: path.join(out, 'laptop_command_palette.png') }).catch(() => {})
     await page.keyboard.press('Enter')
     await page.waitForURL(/\/settings\/profile/, { timeout: 8_000 }).catch(() => issues.push(`palette Enter went to ${page.url()}`))
-    await page.locator('.sidebar .theme-switch button[aria-label="Light"]').click().catch(() => issues.push('no theme switch in the sidebar'))
+    // The theme switch lives in Settings → Appearance.
+    await page.goto(`${API}/settings`, { waitUntil: 'networkidle', timeout: 30_000 }).catch(() => {})
+    await page.locator('.appearance-row .theme-switch button[aria-label="Light"]').click().catch(() => issues.push('no theme switch in Settings'))
     await sleep(500) // the background fades between themes
     const theme = await page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor])
-    if (theme[0] !== 'light' || theme[1] !== 'rgb(246, 241, 243)') issues.push(`theme switch: ${theme.join(' / ')}`)
+    if (theme[0] !== 'light' || theme[1] !== 'rgb(247, 244, 238)') issues.push(`theme switch: ${theme.join(' / ')}`)
     await page.reload({ waitUntil: 'networkidle' }).catch(() => {})
     if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== 'light') issues.push('theme choice not kept after reload')
     report.push({ vw: 'laptop', page: 'interactions (Ctrl+K, theme)', issues })

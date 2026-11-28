@@ -223,7 +223,7 @@ function IssuesTab({ baseId, onChanged }: { baseId: number; onChanged: () => voi
   }
 
   if (!issues) return <div className="skeleton" />
-  if (!issues.length) return <div className="ok-box">No issues — your base resume is ready to tailor.</div>
+  if (!issues.length) return <div className="ok-box">No issues. Your base resume is ready to tailor.</div>
   const blocking = issues.filter((i) => i.severity === 'block').length
   return (
     <div className="stack">
@@ -298,7 +298,7 @@ function FactsTab({ baseId }: { baseId: number }) {
         const extras = overlay.extra_bullets[e.id] ?? []
         return (
           <div key={e.id} className="fact-entry">
-            <h4>{e.title}{e.org ? ` — ${e.org}` : ''} <span className="muted small">{e.dates}</span></h4>
+            <h4>{e.title}{e.org ? `, ${e.org}` : ''} <span className="muted small">{e.dates}</span></h4>
             <ul>
               {e.bullets.filter((b) => !b.extra).map((b) => (
                 <li key={b.id} className="fb">
@@ -345,7 +345,7 @@ function SkillsTab({ baseId }: { baseId: number }) {
       const r = await career.saveOverlay(baseId, { ...overlay, inventory_extra: inventory })
       setOverlay(r.overlay)
       setFacts(r.facts)
-      toast('Saved — jobs are being re-scored.', 'success')
+      toast('Saved. Jobs are being re-scored.', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
     }
@@ -389,9 +389,9 @@ function OutputTab() {
           <label className="field">
             <span className="lbl">Tailoring style</span>
             <select value={p.style} onChange={(e) => s.set('style')(e.target.value)}>
-              <option value="conservative">Conservative — reorder, light rephrasing</option>
-              <option value="balanced">Balanced — rephrase to surface keywords (recommended)</option>
-              <option value="assertive">Assertive — more rewording (still fact-checked)</option>
+              <option value="conservative">Conservative: reorder, light rephrasing</option>
+              <option value="balanced">Balanced: rephrase to surface keywords (recommended)</option>
+              <option value="assertive">Assertive: more rewording, still fact-checked</option>
             </select>
           </label>
           <label className="field">

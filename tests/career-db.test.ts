@@ -296,6 +296,38 @@ describe('no paid AI routes', () => {
   })
 })
 
+describe('Claude API provider', () => {
+  const provider = () => import('../lib/llm/provider.ts')
+  const req = { purpose: 'apply.answers', system: 's', prompt: `budget-${Date.now()}`, schema: { type: 'object' } }
+
+  test('no API key: fails clearly, or hands over to manual when allowed', async () => {
+    const { generateJson } = await provider()
+    const saved = process.env.ANTHROPIC_API_KEY
+    delete process.env.ANTHROPIC_API_KEY
+    try {
+      const ai = { ...settings.load().ai, provider: 'anthropic-api' as const, fallback_manual: false }
+      await assert.rejects(generateJson(req, (x) => x, { ai, allowCache: false }), /ANTHROPIC_API_KEY/)
+      const manual = await generateJson({ ...req, prompt: `${req.prompt}-m` }, (x) => x, { ai: { ...ai, fallback_manual: true }, allowCache: false })
+      assert.equal(manual.kind, 'manual')
+    } finally {
+      if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved
+    }
+  })
+
+  test('the daily budget stops calls before any money is spent', async () => {
+    const { generateJson, spentTodayUsd, dailyBudgetUsd } = await provider()
+    assert.equal(dailyBudgetUsd({ AI_DAILY_BUDGET_USD: '2.5' } as unknown as NodeJS.ProcessEnv), 2.5)
+    assert.equal(dailyBudgetUsd({ AI_DAILY_BUDGET_USD: 'nope' } as unknown as NodeJS.ProcessEnv), 5)
+    await db.sql.run(
+      "INSERT INTO llm_calls (provider, purpose, input_hash, status, ok, at, cost_usd) VALUES ('anthropic-api', 'x', 'h', 'done', 1, ?, 99)",
+      [new Date().toISOString()],
+    )
+    assert.ok((await spentTodayUsd()) >= 99)
+    const ai = { ...settings.load().ai, provider: 'anthropic-api' as const, fallback_manual: false }
+    await assert.rejects(generateJson(req, (x) => x, { ai, allowCache: false }), /budget/)
+  })
+})
+
 describe('misc helpers', () => {
   test('claude -p output parsing', () => {
     const ok = parseClaudeOutput('{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"ok":true}}')
@@ -432,6 +464,24 @@ describe('AI prompts follow the standard structure', () => {
     const { ANSWER_SYSTEM } = await import('../lib/apply/executor.ts')
     for (const tag of ['<role>', '<rules>', '<method>', '<quality_bar>', '<output>']) assert.ok(ANSWER_SYSTEM.includes(tag), tag)
     assert.match(ANSWER_SYSTEM, /empty string ""/)
+  })
+
+  test('legal and compliance questions are never sent to the AI', async () => {
+    const { SENSITIVE_RE } = await import('../lib/apply/executor.ts')
+    const { normQuestion } = await import('../lib/apply/resolve.ts')
+    const legal = [
+      'Please confirm whether any of the below applies to you: Citizen or permanent resident of Cuba, Iran, North Korea, or Syria',
+      'To the best of your knowledge, do you have any family members / relatives or personal relationships at Okta?',
+      'Do you have any outside business activity(ies) (advisory, consulting, or board roles)?',
+      'Are you subject to any employment agreements and/or post-employment restrictions?',
+      'Have you ever been convicted of a criminal offense?',
+      'Do you hold an active security clearance?',
+    ]
+    for (const q of legal) assert.ok(SENSITIVE_RE.test(normQuestion(q)), q)
+    // Ordinary questions still get an AI suggestion.
+    for (const q of ['Do you have experience managing a team?', 'Have you previously worked at or consulted for GitLab?', 'Are you able to work from our office three days per week?']) {
+      assert.ok(!SENSITIVE_RE.test(normQuestion(q)), q)
+    }
   })
 })
 

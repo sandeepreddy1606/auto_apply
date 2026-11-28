@@ -70,7 +70,7 @@ export default function EmailPage() {
       const saved = await api.saveSettings({ smtp: m })
       s.markSaved(saved.smtp as SmtpConfig & Record<string, unknown>)
       await api.testEmail(to)
-      toast(`Test email sent to ${to} — check the inbox.`, 'success')
+      toast(`Test email sent to ${to}. Check the inbox.`, 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {

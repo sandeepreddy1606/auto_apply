@@ -11,8 +11,8 @@ import { career } from '@/lib/career-api'
 import type { JobListItem } from '@/lib/types'
 
 import {
-  BoltIcon, BriefcaseIcon, BuildingIcon, DocIcon, FormIcon, GearIcon, GridIcon, HeartbeatIcon, KanbanIcon,
-  ListIcon, LockIcon, MailIcon, MoonIcon, PlusSquare, SearchIcon, SendIcon, SparkIcon, SunIcon, TargetIcon,
+  BoltIcon, BookIcon, BriefcaseIcon, BuildingIcon, DocIcon, FormIcon, GearIcon, GridIcon, HeartbeatIcon, KanbanIcon,
+  ListIcon, LockIcon, MailIcon, MicIcon, MoonIcon, PlusSquare, SearchIcon, SendIcon, SparkIcon, SunIcon, TargetIcon,
 } from './Icons'
 import { useNavigate } from './Navigation'
 import { applyTheme } from './Theme'
@@ -25,6 +25,10 @@ const PAGES: [string, string, Icon, string?][] = [
   ['/jobs', 'Jobs', BriefcaseIcon, 'Matches from career pages'],
   ['/tracker', 'Applications', KanbanIcon, 'Everything you applied to'],
   ['/companies', 'Companies', BuildingIcon, 'Openings and watched career pages'],
+  ['/courses', 'Courses', BookIcon, 'DSA and system design prep'],
+  ['/courses/dsa', 'Data Structures & Algorithms', BookIcon, 'Course'],
+  ['/courses/system-design', 'System Design', BookIcon, 'Course'],
+  ['/interviews', 'Interviews', MicIcon, 'Interview practice'],
 ]
 const SETTINGS: [string, string, Icon][] = [
   ['/settings/setup', 'Setup & health', HeartbeatIcon],

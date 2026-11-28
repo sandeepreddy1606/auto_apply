@@ -22,7 +22,7 @@ import { escapeLatex, latexToPlain, readArgs } from '../lib/resume/latex/util.ts
 import { hasBlockingIssues, lintBase, resolveIssue } from '../lib/resume/lint.ts'
 import { applyPlan, drift, guardPlan, identityPlan, validatePlan } from '../lib/resume/plan.ts'
 import type { TailorPlan } from '../lib/resume/plan.ts'
-import { ATTESTATION_RE, matchOption, normQuestion, planReady, resolveField, tokenSetRatio } from '../lib/apply/resolve.ts'
+import { ATTESTATION_RE, basedInAnswer, matchOption, normQuestion, pickPlace, planReady, resolveField, toDays, tokenSetRatio } from '../lib/apply/resolve.ts'
 import type { ResolveContext } from '../lib/apply/resolve.ts'
 import type { ApplyAnswers, FormField, JobPrefs } from '../lib/types.ts'
 
@@ -663,5 +663,72 @@ describe('answer resolver', () => {
   test('helpers', () => {
     assert.ok(tokenSetRatio('Are you authorized to work in India', 'authorized to work in India?') > 0.8)
     assert.equal(planReady({ a: { field_id: 'a', value: 'x', source: 'profile', confidence: 'high', needs_you: false, note: null, filled: true } }), true)
+  })
+})
+
+// Cases found by opening live Greenhouse / Lever / Ashby forms (scripts/form-probe.mts).
+describe('answer resolver on real-world forms', () => {
+  test('options match whole words: India is not British Indian Ocean Territory', () => {
+    const opts = ['Afghanistan +93', 'British Indian Ocean Territory +246', 'India +91', 'Indonesia +62']
+    assert.equal(matchOption('India', opts), 'India +91')
+    assert.equal(matchOption('Indian', ['India', 'Indian Ocean']), 'Indian Ocean')
+    assert.equal(matchOption('Bachelor of Technology', ['Bachelor', 'Master']), 'Bachelor')
+  })
+  test('a yes/no question is never answered with a profile detail', () => {
+    const p = { ...ctx().profile, current_company: 'Acme Labs' }
+    const a = resolveField(field('Are you subject to any employment agreements or restrictions with your current employer?', { kind: 'combobox', options: ['Yes', 'No'] }), ctx({ profile: p }))
+    assert.notEqual(a.value, 'Acme Labs')
+    assert.equal(a.needs_you, true)
+  })
+  test('a dropdown with known options never gets a free-typed answer', () => {
+    const a = resolveField(field('School', { kind: 'combobox', options: ['IIT Madras', 'NIT Trichy', 'Other'] }), ctx())
+    assert.equal(a.needs_you, true)
+    // A search box with no options yet is typed, then matched as you type.
+    assert.equal(resolveField(field('Location (City)', { kind: 'combobox' }), ctx()).value, 'Chennai, India')
+  })
+  test('uploads: the resume goes only into the resume box', () => {
+    const file = (label: string, name = '') => resolveField(field(label, { kind: 'file', name, required: false }), ctx())
+    assert.equal(file('Resume/CV').source, 'resume')
+    assert.equal(file('Attach', 'cover_letter').value, null) // labelled by its button, named cover_letter
+    assert.equal(file('Cover Letter').value, null)
+    assert.equal(file('Autofill from resume').value, null) // Ashby re-parses it and rewrites the form
+    assert.equal(file('Transcript').value, null)
+  })
+  test('current or previous employer and title', () => {
+    const p = { ...ctx().profile, current_company: 'Acme Labs', current_role: 'Software Engineer' }
+    assert.equal(resolveField(field('Who is your current or previous employer?'), ctx({ profile: p })).value, 'Acme Labs')
+    assert.equal(resolveField(field('What is your current or previous job title?'), ctx({ profile: p })).value, 'Software Engineer')
+  })
+  test('based in a city: yes/no from your location, with city aliases', () => {
+    const p = { ...ctx().profile, current_location: 'Bengaluru, Karnataka, India' }
+    assert.equal(basedInAnswer('are you currently based in bangalore', p), 'Yes')
+    assert.equal(basedInAnswer('are you based out of pune', p), 'No')
+    assert.equal(basedInAnswer('where are you based', p), null)
+    const yn = resolveField(field('Are you based out of Bangalore? ✱', { kind: 'radio', options: ['Yes', 'No'] }), ctx({ profile: p }))
+    assert.equal(yn.value, 'Yes')
+  })
+  test('notice period in days', () => {
+    assert.equal(toDays('1 month'), 30)
+    assert.equal(toDays('2 weeks'), 14)
+    assert.equal(toDays('Immediate'), 0)
+    assert.equal(toDays('45 days'), 45)
+    assert.equal(toDays('two months'), 60)
+    assert.equal(toDays('negotiable'), null)
+    assert.equal(resolveField(field('Notice Period (In days) ✱'), ctx()).value, '30')
+  })
+  test('source question wordings', () => {
+    for (const q of ['How did you get to know about this role?', 'How did you come across this job?', 'Where did you see this opening?']) {
+      assert.equal(resolveField(field(q), ctx()).source, 'answers', q)
+    }
+  })
+  test('marketing opt-ins are always yours to decide', () => {
+    assert.ok(ATTESTATION_RE.test(normQuestion('Do you opt-in to receive WhatsApp messages from Stripe Recruiting?')))
+    assert.ok(ATTESTATION_RE.test(normQuestion('Subscribe to our newsletter')))
+  })
+  test('place suggestions: same city, right country', () => {
+    const lever = ['Hyderabad, Hyderābād, Sindh, PAK', 'Hyderabad, Telangana, IND', 'Hyderabad, Sind, PAK']
+    assert.equal(pickPlace('Hyderabad, Telangana, India', lever), 'Hyderabad, Telangana, IND')
+    assert.equal(pickPlace('Bengaluru, India', ['Bangalore, Karnataka, India', 'Bangor, Wales']), 'Bangalore, Karnataka, India')
+    assert.equal(pickPlace('Pune, India', ['Delhi, India']), null)
   })
 })

@@ -13,38 +13,28 @@ import { api } from '@/lib/api'
 import { career } from '@/lib/career-api'
 
 import { AuthProvider, isAuthRoute, useAuth } from './AuthProvider'
+import BrandMark from './BrandMark'
 import CommandPalette from './CommandPalette'
-import { BoltIcon, BriefcaseIcon, BuildingIcon, GearIcon, GridIcon, KanbanIcon, SearchIcon } from './Icons'
+import { BookIcon, BriefcaseIcon, BuildingIcon, GearIcon, GridIcon, KanbanIcon, MicIcon, SearchIcon } from './Icons'
 import { NavigationProvider, useNavigate } from './Navigation'
 import StaleGuard from './StaleGuard'
-import { ThemeSwitch } from './Theme'
 import { ToastProvider } from './Toast'
 
-type NavKey = '' | 'jobs' | 'tracker' | 'companies' | 'settings'
+type NavKey = '' | 'jobs' | 'tracker' | 'companies' | 'courses' | 'interviews' | 'settings'
 interface NavItem { key: NavKey; to: string; label: string; short: string; Icon: typeof GridIcon; mobile: boolean }
 
-/** Grouped the way the work flows: find jobs → apply → set up. */
-const GROUPS: { label: string; items: NavItem[] }[] = [
-  {
-    label: 'Find',
-    items: [
-      { key: '', to: '/', label: 'Overview', short: 'Home', Icon: GridIcon, mobile: true },
-      { key: 'jobs', to: '/jobs', label: 'Jobs', short: 'Jobs', Icon: BriefcaseIcon, mobile: true },
-      { key: 'companies', to: '/companies', label: 'Companies', short: 'Companies', Icon: BuildingIcon, mobile: true },
-    ],
-  },
-  {
-    label: 'Apply',
-    items: [
-      { key: 'tracker', to: '/tracker', label: 'Applications', short: 'Applied', Icon: KanbanIcon, mobile: true },
-    ],
-  },
-  {
-    label: 'Setup',
-    items: [{ key: 'settings', to: '/settings', label: 'Settings', short: 'Settings', Icon: GearIcon, mobile: true }],
-  },
+/** In the order the work flows: find jobs, apply, prepare, set up. The phone
+    tab bar has room for six, so Interviews is reached from the sidebar,
+    the Courses page and Ctrl K until it has real content. */
+const NAV: NavItem[] = [
+  { key: '', to: '/', label: 'Overview', short: 'Home', Icon: GridIcon, mobile: true },
+  { key: 'jobs', to: '/jobs', label: 'Jobs', short: 'Jobs', Icon: BriefcaseIcon, mobile: true },
+  { key: 'companies', to: '/companies', label: 'Companies', short: 'Companies', Icon: BuildingIcon, mobile: true },
+  { key: 'tracker', to: '/tracker', label: 'Applications', short: 'Applied', Icon: KanbanIcon, mobile: true },
+  { key: 'courses', to: '/courses', label: 'Courses', short: 'Courses', Icon: BookIcon, mobile: true },
+  { key: 'interviews', to: '/interviews', label: 'Interviews', short: 'Interviews', Icon: MicIcon, mobile: false },
+  { key: 'settings', to: '/settings', label: 'Settings', short: 'Settings', Icon: GearIcon, mobile: true },
 ]
-const NAV = GROUPS.flatMap((g) => g.items)
 
 export default function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -65,20 +55,6 @@ function Frame({ children }: { children: ReactNode }) {
   return isAuthRoute(pathname) ? <>{children}</> : <Chrome>{children}</Chrome>
 }
 
-function initials(name: string, email: string): string {
-  const parts = (name || email).trim().split(/\s+/).filter(Boolean)
-  const s = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || '?').slice(0, 2)
-  return s.toUpperCase()
-}
-
-export function BrandMark() {
-  return (
-    <span className="brand-mark" aria-hidden="true">
-      <BoltIcon fill="currentColor" strokeWidth={0} />
-    </span>
-  )
-}
-
 function UserChip() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -86,7 +62,6 @@ function UserChip() {
   return (
     <div className="side-user">
       <button className="side-user-main" onClick={() => navigate('/settings/security')} title="Account & security">
-        <span className="avatar" aria-hidden="true">{initials(user.name, user.email)}</span>
         <span className="side-user-text">
           <b>{user.name || 'Account'}</b>
           <small>{user.email}</small>
@@ -177,37 +152,28 @@ function Chrome({ children }: { children: ReactNode }) {
 
       <aside className="sidebar" aria-label="Main">
         <div className="brand"><BrandMark /> Auto Apply</div>
+        <nav className="side-nav" aria-label="Main">
+          {NAV.map((n) => {
+            const b = badge(n.key)
+            return (
+              <button
+                key={n.to}
+                className={active === n.key ? 'side-link active' : 'side-link'}
+                aria-current={active === n.key ? 'page' : undefined}
+                onClick={() => navigate(n.to)}
+              >
+                <n.Icon />
+                <span>{n.label}</span>
+                {b && <span className={`side-badge ${b.hot ? 'hot' : ''}`} aria-label={`${b.n} new`}>{b.n}</span>}
+              </button>
+            )
+          })}
+        </nav>
         <button className="side-search" onClick={() => setPalette(true)}>
           <SearchIcon />
-          <span>Search…</span>
+          <span>Search</span>
           <kbd>Ctrl K</kbd>
         </button>
-        {GROUPS.map((g) => (
-          <nav className="side-group" key={g.label} aria-label={g.label}>
-            <div className="side-label">{g.label}</div>
-            {g.items.map((n) => {
-              const b = badge(n.key)
-              return (
-                <button
-                  key={n.to}
-                  className={active === n.key ? 'side-link active' : 'side-link'}
-                  aria-current={active === n.key ? 'page' : undefined}
-                  onClick={() => navigate(n.to)}
-                >
-                  <n.Icon />
-                  <span>{n.label}</span>
-                  {b && <span className={`side-badge ${b.hot ? 'hot' : ''}`}>{b.n}</span>}
-                </button>
-              )
-            })}
-          </nav>
-        ))}
-        <div className="side-status">
-          <div className="ss-row" style={{ justifyContent: 'space-between' }}>
-            <span>Theme</span>
-            <ThemeSwitch />
-          </div>
-        </div>
         <UserChip />
       </aside>
 

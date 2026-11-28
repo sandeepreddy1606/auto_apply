@@ -94,10 +94,12 @@ export const PROFILE_RULES: [RegExp, string, Getter | null][] = [
   [/\bcountry\b/, 'country', (c) => countryOf(c.profile)],
   [/\blinked ?in\b/, 'linkedin', (c) => c.profile.linkedin || ''],
   [/\bgit ?hub\b/, 'github', (c) => c.profile.github || ''],
-  [/\bportfolio\b|\bpersonal (web)?site\b|\bwebsite\b|\bother (url|link)/, 'portfolio', (c) => c.profile.portfolio || c.profile.github || ''],
+  // "Other URL" only gets a real portfolio, not your GitHub a second time.
+  [/\bother (url|link|website)/, 'portfolio', (c) => c.profile.portfolio || ''],
+  [/\bportfolio\b|\bpersonal (web)?site\b|\bwebsite\b/, 'portfolio', (c) => c.profile.portfolio || c.profile.github || ''],
   [/\b(current )?(city|location)\b|\bwhere are you (currently )?(based|located)\b|\baddress\b/, 'current_location', (c) => c.profile.current_location || ''],
-  [/\bcurrent (company|employer|organi[sz]ation)\b|\bmost recent (company|employer)\b/, 'current_company', (c) => c.profile.current_company || ''],
-  [/\bcurrent (job )?(title|role|designation|position)\b/, 'current_role', (c) => c.profile.current_role || ''],
+  [/\b(current|present|latest|most recent)( or (previous|past|most recent|last))? (company|employer|organi[sz]ation)\b|\bwho is your (current )?employer\b/, 'current_company', (c) => c.profile.current_company || ''],
+  [/\b(current|present|latest|most recent)( or (previous|past|most recent|last))? (job )?(title|role|designation|position)\b/, 'current_role', (c) => c.profile.current_role || ''],
   [/\b(school|college|university|institution)\b/, 'college', (c) => c.profile.college || ''],
   [/\bdegree\b|\bqualification\b|\bfield of study\b|\bdiscipline\b|\bmajor\b/, 'degree', (c) => c.profile.degree || ''],
   [/\bgraduat\w*\s*(year|date)\b|\byear of (passing|graduation)\b|\bbatch\b/, 'graduation_year', (c) => c.profile.graduation_year || ''],
@@ -111,7 +113,7 @@ type AnswerKey = keyof ApplyAnswers
 
 /** Never auto-answered, regardless of settings. */
 export const ATTESTATION_RE =
-  /\b(i certify|i hereby|i confirm|i acknowledge|i agree|i attest|i understand|i consent|consent to|privacy (policy|notice)|terms (and|&) conditions|terms of (use|service)|true and (complete|accurate)|accurate to the best)\b/
+  /\b(i certify|i hereby|i confirm|i acknowledge|i agree|i attest|i understand|i consent|consent to|privacy (policy|notice)|terms (and|&) conditions|terms of (use|service)|true and (complete|accurate)|accurate to the best|opt ?in|opt ?out|subscribe|newsletter|marketing (emails?|messages?|communications?)|whats ?app messages?|sms messages?|text messages?)\b/
 
 export const ANSWER_RULES: [RegExp, AnswerKey][] = [
   [/\b(require|need)\w*\b.*\bsponsor|\bsponsorship\b|\bvisa\b/, 'sponsorship_now'],
@@ -130,7 +132,7 @@ export const ANSWER_RULES: [RegExp, AnswerKey][] = [
   [/\bhispanic\b|\blatino\b/, 'race'],
   [/\bveteran\b|\bmilitary\b|\barmed forces\b/, 'veteran'],
   [/\bdisabilit/, 'disability'],
-  [/\bhow did you (hear|find|learn)\b|\bsource\b|\breferred by\b|\bwhere did you (hear|find)\b/, 'hear_about'],
+  [/\bhow did you (hear|find|learn|get to know|come to know|come across|discover)\b|\bsource\b|\breferred by\b|\bwhere did you (hear|find|see|learn)\b/, 'hear_about'],
   [/\blanguages?\b.*\b(speak|know|fluent|proficien)|\bwhich languages\b/, 'languages'],
   [/\b(18|eighteen) (years|or older)|\bover 18\b|\blegal age\b/, 'over_18'],
   [/\bbackground (check|verification)\b|\bdrug (test|screen)/, 'background_check'],
@@ -195,14 +197,18 @@ export function matchOption(desired: string, options: string[]): string | null {
       if (lt && n < Number(lt[2])) return o
     }
   }
-  // containment either way, longest option first
-  const contained = [...clean]
+  // Whole words only: "India" is "India +91", never "British Indian Ocean
+  // Territory". An option that starts with the answer wins, then the
+  // shortest option containing it as words, then an answer containing an option.
+  const words = (s: string) => new RegExp(`(^| )${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`)
+  const starts = clean.filter((o) => words(d).test(norm(o)) && norm(o).startsWith(d))
+  if (starts.length) return starts.sort((a, b) => a.length - b.length)[0]
+  const inside = clean.filter((o) => d.length > 2 && words(d).test(norm(o)))
+  if (inside.length) return inside.sort((a, b) => a.length - b.length)[0]
+  const holds = clean
+    .filter((o) => norm(o).length > 2 && words(norm(o)).test(d))
     .sort((a, b) => b.length - a.length)
-    .find((o) => {
-      const no = norm(o)
-      return no.length > 2 && (d.includes(no) || no.includes(d))
-    })
-  return contained ?? null
+  return holds[0] ?? null
 }
 
 // ---------- the chain ----------
@@ -232,7 +238,96 @@ function answerFor(key: AnswerKey, ctx: ResolveContext, field: FormField): strin
     return field.kind === 'textarea' ? `${val}${a.currency ? ` ${a.currency}` : ''} (${a.salary_text || 'negotiable'})` : val
   }
   if (EEO_KEYS.includes(key) && !v) return 'Decline to self-identify'
+  // "Notice period (in days)": a number of days, not "1 month".
+  if (key === 'notice_period' && typeof v === 'string' && v && /\b(in )?days\b/.test(normQuestion(field.label))) {
+    const d = toDays(v)
+    if (d !== null) return String(d)
+  }
   return typeof v === 'string' && v ? v : null
+}
+
+/** "1 month" → 30, "2 weeks" → 14, "Immediate" → 0, "45 days" → 45; null when unclear. */
+export function toDays(s: string): number | null {
+  const t = s.toLowerCase().trim()
+  const unit = (u: string) => (u === 'day' ? 1 : u === 'week' ? 7 : 30)
+  const m = /(\d+(?:\.\d+)?)\s*(day|week|month)s?/.exec(t)
+  if (m) return Math.round(Number(m[1]) * unit(m[2]))
+  const word = /\b(one|two|three)\s+(week|month)s?/.exec(t)
+  if (word) return ({ one: 1, two: 2, three: 3 } as Record<string, number>)[word[1]] * unit(word[2])
+  if (/\bimmediate|\bright away\b/.test(t) || t === '0') return 0
+  if (/^\d+$/.test(t)) return Number(t)
+  return null
+}
+
+/** Cities that go by two names. */
+const CITY_ALIASES: string[][] = [
+  ['bangalore', 'bengaluru'],
+  ['gurgaon', 'gurugram'],
+  ['bombay', 'mumbai'],
+  ['madras', 'chennai'],
+  ['calcutta', 'kolkata'],
+  ['trivandrum', 'thiruvananthapuram'],
+  ['vizag', 'visakhapatnam'],
+  ['mysore', 'mysuru'],
+  ['delhi', 'new delhi', 'ncr'],
+]
+const sameCity = (a: string, b: string): boolean => {
+  const x = a.trim().toLowerCase()
+  const y = b.trim().toLowerCase()
+  if (!x || !y) return false
+  if (x === y || x.includes(y) || y.includes(x)) return true
+  return CITY_ALIASES.some((g) => g.some((n) => x.includes(n)) && g.some((n) => y.includes(n)))
+}
+
+const COUNTRY_CODES: Record<string, string[]> = {
+  india: ['india', 'ind', 'in'],
+  'united states': ['united states', 'usa', 'us'],
+  'united kingdom': ['united kingdom', 'uk', 'gbr', 'gb'],
+}
+
+/**
+ * The suggestion that is the same place as `want` ("Hyderabad, Telangana,
+ * India"): the same city first, then the most matching state/country parts.
+ * "Hyderabad, Telangana, IND" beats "Hyderabad, Sindh, PAK". Null when no
+ * suggestion is that city.
+ */
+export function pickPlace(want: string, options: string[]): string | null {
+  const parts = want.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+  if (!parts.length) return null
+  const [city, ...rest] = parts
+  const restTokens = rest.flatMap((r) => {
+    const codes = Object.entries(COUNTRY_CODES).find(([name]) => name === r)?.[1]
+    return codes ?? [r]
+  })
+  let best: string | null = null
+  let bestScore = -1
+  for (const o of options) {
+    const op = o.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+    if (!op.length || !sameCity(op[0], city)) continue
+    const tail = op.slice(1)
+    let score = 0
+    for (const t of tail) if (restTokens.includes(t)) score += 2
+    // A part that names a different country is a strike against it.
+    for (const t of tail) if (Object.values(COUNTRY_CODES).flat().includes(t) && !restTokens.includes(t)) score -= 3
+    if (score > bestScore) {
+      best = o
+      bestScore = score
+    }
+  }
+  return best
+}
+
+/**
+ * "Are you based in Bangalore?" / "Do you currently live in Pune?":
+ * Yes or No from your current location. Null when it isn't that question,
+ * or your location is unknown.
+ */
+export function basedInAnswer(label: string, p: Partial<Profile>): 'Yes' | 'No' | null {
+  const m = /\b(?:currently |presently )?(?:based|located|living|residing|reside|live)\s+(?:in|out of|at|near)\s+([a-z][a-z .]{2,40}?)(?:\s+(?:area|region|city|currently|right now|at present|or|and)\b|$)/.exec(label)
+  if (!m || !p.current_location) return null
+  const place = m[1].trim()
+  if (/\b(the )?(country|city|location|region|state)\b/.test(place)) return null
+  return sameCity(p.current_location, place) || (/\bindia\b/.test(place) && countryOf(p) === 'India') ? 'Yes' : 'No'
 }
 
 /**
@@ -255,7 +350,14 @@ export function resolveField(field: FormField, ctx: ResolveContext, opts: { skip
 
   // Files: the locked resume; cover letters are optional unless required.
   if (field.kind === 'file') {
-    if (/cover/.test(label)) return field.required ? needYou('Cover letter upload required — attach one in the browser window') : done(null, 'none', 'none', 'Optional cover letter skipped')
+    const about = `${label} ${normQuestion(field.name || '')}`
+    // Ashby's "Autofill from resume" box parses the file and rewrites the
+    // form; the fields are filled directly instead.
+    if (/\bauto ?fill\b|\bparse\b|\bimport (from )?(your )?(resume|cv|linkedin)\b/.test(about)) return done(null, 'none', 'none', 'Autofill-from-resume box skipped; the fields are filled directly')
+    if (/\bcover\b|\bmotivation letter\b/.test(about)) return field.required ? needYou('Cover letter upload required. Attach one in the browser window') : done(null, 'none', 'none', 'Optional cover letter skipped')
+    if (/\b(transcript|portfolio|work sample|writing sample|certificate|photo|id proof|other (document|file)s?|additional (document|file)s?)\b/.test(about)) {
+      return field.required ? needYou('This upload isn’t your resume. Attach the right file in the browser window') : done(null, 'none', 'none', 'Optional upload skipped')
+    }
     if (ctx.resumePdf) return done(ctx.resumePdf, 'resume', 'high', ctx.resumeFileName)
     return needYou('No compiled resume to upload')
   }
@@ -274,17 +376,32 @@ export function resolveField(field: FormField, ctx: ResolveContext, opts: { skip
     }
     const opt = matchOption(value, field.options)
     if (opt) return done(field.kind === 'checkbox' ? [opt] : opt, source, opt.toLowerCase() === value.toLowerCase() ? conf : 'medium', note, key)
-    if (field.kind === 'combobox') return done(value, source, 'medium', 'Typed into a search dropdown — check the selection', key)
-    return needYou(`Saved answer “${value}” matches none of the options`)
+    // A search box whose options only appear as you type: type it and pick the match then.
+    if (field.kind === 'combobox' && !field.options.length) return done(value, source, 'medium', 'Picked from a search dropdown. Check the selection', key)
+    return needYou(`Your answer “${value}” matches none of the options`)
   }
+
+  // A yes/no question ("Are you…", "Do you have…") is never answered with a
+  // profile detail: "…restrictions with your current employer?" is not asking
+  // for your employer's name.
+  const realOptions = field.options.filter((o) => o && !/^(select|choose|--|please select)/i.test(o.trim()))
+  const yesNo =
+    /^(are|do|does|did|have|has|had|will|would|can|could|is|was|were|should|may|might|shall)\b/.test(label) ||
+    (realOptions.length >= 2 && realOptions.every((o) => YES.test(norm(o)) || NO.test(norm(o)) || DECLINE.test(o)))
 
   // 1. learned mapping (your past corrections for this ATS)
   const sig = fieldSig(field)
-  const mapped = ctx.mappings.find((m) => m.field_sig === sig)
+  const mapped = yesNo ? undefined : ctx.mappings.find((m) => m.field_sig === sig)
   if (mapped) {
     const rule = PROFILE_RULES.find(([, k]) => k === mapped.profile_key)
     const v = rule?.[2]?.(ctx) ?? (ctx.profile as Record<string, string>)[mapped.profile_key] ?? ''
     if (v) return fit(v, 'mapping', 'high', null, mapped.profile_key)
+  }
+
+  // "Are you based in Bangalore?": yes/no from where you live.
+  if (!opts.skipProfile) {
+    const based = basedInAnswer(label, ctx.profile)
+    if (based) return fit(based, 'profile', 'high', `From your location: ${ctx.profile.current_location}`, 'current_location')
   }
 
   // 2. application answers (checked before generic profile rules so "current CTC" isn't a company name)
@@ -297,7 +414,7 @@ export function resolveField(field: FormField, ctx: ResolveContext, opts: { skip
   }
 
   // 3. profile rules
-  for (const [re, key, get] of opts.skipProfile ? [] : PROFILE_RULES) {
+  for (const [re, key, get] of opts.skipProfile || yesNo ? [] : PROFILE_RULES) {
     if (!re.test(label)) continue
     if (!get) break // recognised as "someone else's name" etc.: don't fill from profile
     const v = get(ctx)

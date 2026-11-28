@@ -1,76 +1,75 @@
 /* ==========================================================================
-   Auto Apply design system: "Kanjivaram"
+   Auto Apply design system: "Sage & clay"
    --------------------------------------------------------------------------
-   The world is a Kanchipuram silk sari: a peacock-teal silk shell (the
-   sidebar, with a soft sheen and a woven temple border on its edge), rani pink
-   for what acts, zari gold for what you've earned (scores, matches), aubergine
-   ink, and a pearl ground. The signature move is the TEMPLE BORDER — the row
-   of small woven triangles along a sari's edge — which draws every match
-   score: ten triangles that fill with gold.
-   Rozha One (Indian Type Foundry) sets page titles and score figures; Mukta
-   (Ek Type, Mumbai) sets everything else. The working area stays standard:
-   familiar lists, filters and forms. Light and dark follow the OS or the
-   toggle (html[data-theme]). Every pair used for text is >= 4.5:1.
+   Earthy and calm, after Aesop and Kinfolk: a cream page, a sage-green
+   sidebar, and colour that always means something:
+     clay (terracotta)  what you can do: buttons, links, where you are
+     olive              a good match: scores, skills you have
+     ochre              waiting on you
+     brick              a problem
+   No gradients, no glows. Fraunces (a soft serif) for titles, DM Sans for
+   everything else. Light and dark follow the OS or the toggle
+   (html[data-theme]). Every pair used for text is >= 4.5:1.
    ========================================================================== */
 
-@import '@fontsource/rozha-one/400.css';
-@import '@fontsource/mukta/400.css';
-@import '@fontsource/mukta/500.css';
-@import '@fontsource/mukta/600.css';
-@import '@fontsource/mukta/700.css';
-@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/fraunces/500.css';
+@import '@fontsource/fraunces/600.css';
+@import '@fontsource/dm-sans/400.css';
+@import '@fontsource/dm-sans/500.css';
+@import '@fontsource/dm-sans/600.css';
+@import '@fontsource/dm-sans/700.css';
 
 :root {
   color-scheme: light;
-  --bg: #f6f1f3;          /* pearl */
-  --surface: #ffffff;
-  --surface-2: #fbf7f9;
-  --surface-3: #f1e8ed;
-  --raised: #ffffff;
-  --stroke: #eadce3;
-  --stroke-2: #dcc9d2;
-  --stroke-3: #bfa6b3;
-  --text: #22121e;        /* aubergine ink */
-  --text-2: #3d2a38;
-  --dim: #6b5465;
-  --dim-2: #705a6a;
-  --accent: #b31a5e;      /* rani pink: what acts */
-  --accent-strong: #961049;
+  --bg: #f7f4ee;              /* cream */
+  --surface: #fffdf9;
+  --surface-2: #fbf8f2;
+  --surface-3: #f0ebe1;
+  --raised: #fffdf9;
+  --stroke: #e7e0d3;
+  --stroke-2: #d9d0c0;
+  --stroke-3: #b8ad99;
+  --text: #2a2a24;            /* olive-black */
+  --text-2: #45443b;
+  --dim: #66645a;
+  --dim-2: #6c6a5f;
+  --accent: #b4552e;          /* clay: what acts */
+  --accent-strong: #9a4524;
   --accent-ink: #ffffff;
-  --accent-text: #a3164f;
-  --accent-soft: rgba(179, 26, 94, 0.08);
+  --accent-text: #a14a26;
+  --accent-soft: rgba(180, 85, 46, 0.09);
   --on-green: #ffffff;
-  --zari: #d6a53a;        /* gold thread: what you've earned */
-  --zari-soft: rgba(214, 165, 58, 0.2);
-  --zari-ink: #22121e;
-  --gold-text: #8a5d05;
-  --brand: #d6a53a;
-  --mark: #d6a53a;
-  --mark-soft: rgba(214, 165, 58, 0.22);
-  --mark-ink: #22121e;
-  --shell: #0c4a46;       /* peacock silk */
-  --shell-2: #0f5a55;
-  --shell-text: #f5ebd7;
-  --shell-dim: #b9d2cc;
-  --shell-line: rgba(245, 235, 215, 0.14);
-  --focus: rgba(179, 26, 94, 0.45);
-  --green: #19764e;
-  --amber: #875700;
-  --red: #b42318;
-  --blue: #1f5fa0;
-  --purple: #6b3fa0;
-  --shadow-sm: 0 1px 2px rgba(34, 18, 30, 0.05);
-  --shadow-md: 0 2px 6px rgba(34, 18, 30, 0.05), 0 14px 32px rgba(34, 18, 30, 0.08);
-  --shadow-lg: 0 24px 60px rgba(34, 18, 30, 0.18);
-  --glass: rgba(255, 255, 255, 0.92);
-  --overlay: rgba(19, 11, 18, 0.45);
-  --code-bg: #130b12;
-  --code-gutter: #1a1019;
-  --r-lg: 16px;
-  --r-md: 12px;
-  --r-sm: 9px;
-  --font: 'Mukta', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --display: 'Rozha One', Georgia, serif;
+  --zari: #5e7b3a;            /* olive: a good match */
+  --zari-soft: rgba(94, 123, 58, 0.14);
+  --zari-ink: #ffffff;
+  --gold-text: #4d6a2c;
+  --brand: #b4552e;
+  --mark: #5e7b3a;
+  --mark-soft: rgba(94, 123, 58, 0.14);
+  --mark-ink: #ffffff;
+  --shell: #dce2d5;           /* sage sidebar */
+  --shell-2: #d2dacb;
+  --shell-text: #26291f;
+  --shell-dim: #4f5646;
+  --shell-line: rgba(38, 41, 31, 0.11);
+  --focus: rgba(180, 85, 46, 0.4);
+  --green: #4d6a2c;
+  --amber: #8f6410;           /* ochre */
+  --red: #a8361f;             /* brick */
+  --blue: #3c5d78;
+  --purple: #6e4a63;
+  --shadow-sm: 0 1px 2px rgba(60, 50, 30, 0.06);
+  --shadow-md: 0 2px 4px rgba(60, 50, 30, 0.05), 0 10px 26px rgba(60, 50, 30, 0.08);
+  --shadow-lg: 0 24px 60px rgba(60, 50, 30, 0.18);
+  --glass: rgba(255, 253, 249, 0.94);
+  --overlay: rgba(42, 42, 36, 0.4);
+  --code-bg: #1f201b;
+  --code-gutter: #25261f;
+  --r-lg: 12px;
+  --r-md: 10px;
+  --r-sm: 8px;
+  --font: 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --mono: 'Cascadia Code', 'SF Mono', Consolas, ui-monospace, monospace;
   --card: var(--surface);
   --card-2: var(--surface-2);
@@ -79,102 +78,100 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
   color-scheme: dark;
-  --bg: #130b12;          /* aubergine night */
-  --surface: #1c111b;
-  --surface-2: #251724;
-  --surface-3: #2e1d2d;
-  --raised: #251724;
-  --stroke: #33222f;
-  --stroke-2: #45303f;
-  --stroke-3: #5e4657;
-  --text: #f6ecf2;
-  --text-2: #dccbd6;
-  --dim: #b5a0af;
-  --dim-2: #a28e9c;
-  --accent: #f0599a;
-  --accent-strong: #ff77ae;
-  --accent-ink: #23071a;
-  --accent-text: #f579ae;
-  --accent-soft: rgba(240, 89, 154, 0.12);
-  --on-green: #06180f;
-  --zari: #e3b54e;
-  --zari-soft: rgba(227, 181, 78, 0.18);
-  --zari-ink: #1c111b;
-  --gold-text: #e8c066;
-  --brand: #e3b54e;
-  --mark: #e3b54e;
-  --mark-soft: rgba(227, 181, 78, 0.2);
-  --mark-ink: #1c111b;
-  --shell: #0a3532;
-  --shell-2: #0e4844;
-  --shell-text: #f1e6cf;
-  --shell-dim: #a9c7c0;
-  --shell-line: rgba(241, 230, 207, 0.12);
-  --focus: rgba(240, 89, 154, 0.55);
-  --green: #57c892;
-  --amber: #e8b34a;
-  --red: #ff8a7a;
-  --blue: #84b4f0;
-  --purple: #c6a6f2;
+  --bg: #1b1c18;
+  --surface: #23241f;
+  --surface-2: #292a24;
+  --surface-3: #31322b;
+  --raised: #292a24;
+  --stroke: #36372f;
+  --stroke-2: #45463c;
+  --stroke-3: #626354;
+  --text: #eeebe2;
+  --text-2: #d6d2c6;
+  --dim: #a9a696;
+  --dim-2: #a19e8e;
+  --accent: #e07a50;
+  --accent-strong: #ea8f69;
+  --accent-ink: #1e0e06;
+  --accent-text: #eb9370;
+  --accent-soft: rgba(224, 122, 80, 0.13);
+  --on-green: #151a0c;
+  --zari: #a3c46e;
+  --zari-soft: rgba(163, 196, 110, 0.15);
+  --zari-ink: #151a0c;
+  --gold-text: #b4d47f;
+  --brand: #e07a50;
+  --mark: #a3c46e;
+  --mark-soft: rgba(163, 196, 110, 0.16);
+  --mark-ink: #151a0c;
+  --shell: #20261e;
+  --shell-2: #262d23;
+  --shell-text: #eeebe2;
+  --shell-dim: #aab39f;
+  --shell-line: rgba(238, 235, 226, 0.09);
+  --focus: rgba(224, 122, 80, 0.5);
+  --green: #a3c46e;
+  --amber: #e2b85f;
+  --red: #f08a72;
+  --blue: #9db8cf;
+  --purple: #d1a9c4;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.25), 0 16px 36px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --glass: rgba(28, 17, 27, 0.92);
-  --overlay: rgba(6, 3, 6, 0.62);
+  --glass: rgba(35, 36, 31, 0.94);
+  --overlay: rgba(0, 0, 0, 0.55);
   }
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #130b12;
-  --surface: #1c111b;
-  --surface-2: #251724;
-  --surface-3: #2e1d2d;
-  --raised: #251724;
-  --stroke: #33222f;
-  --stroke-2: #45303f;
-  --stroke-3: #5e4657;
-  --text: #f6ecf2;
-  --text-2: #dccbd6;
-  --dim: #b5a0af;
-  --dim-2: #a28e9c;
-  --accent: #f0599a;
-  --accent-strong: #ff77ae;
-  --accent-ink: #23071a;
-  --accent-text: #f579ae;
-  --accent-soft: rgba(240, 89, 154, 0.12);
-  --on-green: #06180f;
-  --zari: #e3b54e;
-  --zari-soft: rgba(227, 181, 78, 0.18);
-  --zari-ink: #1c111b;
-  --gold-text: #e8c066;
-  --brand: #e3b54e;
-  --mark: #e3b54e;
-  --mark-soft: rgba(227, 181, 78, 0.2);
-  --mark-ink: #1c111b;
-  --shell: #0a3532;
-  --shell-2: #0e4844;
-  --shell-text: #f1e6cf;
-  --shell-dim: #a9c7c0;
-  --shell-line: rgba(241, 230, 207, 0.12);
-  --focus: rgba(240, 89, 154, 0.55);
-  --green: #57c892;
-  --amber: #e8b34a;
-  --red: #ff8a7a;
-  --blue: #84b4f0;
-  --purple: #c6a6f2;
+  --bg: #1b1c18;
+  --surface: #23241f;
+  --surface-2: #292a24;
+  --surface-3: #31322b;
+  --raised: #292a24;
+  --stroke: #36372f;
+  --stroke-2: #45463c;
+  --stroke-3: #626354;
+  --text: #eeebe2;
+  --text-2: #d6d2c6;
+  --dim: #a9a696;
+  --dim-2: #a19e8e;
+  --accent: #e07a50;
+  --accent-strong: #ea8f69;
+  --accent-ink: #1e0e06;
+  --accent-text: #eb9370;
+  --accent-soft: rgba(224, 122, 80, 0.13);
+  --on-green: #151a0c;
+  --zari: #a3c46e;
+  --zari-soft: rgba(163, 196, 110, 0.15);
+  --zari-ink: #151a0c;
+  --gold-text: #b4d47f;
+  --brand: #e07a50;
+  --mark: #a3c46e;
+  --mark-soft: rgba(163, 196, 110, 0.16);
+  --mark-ink: #151a0c;
+  --shell: #20261e;
+  --shell-2: #262d23;
+  --shell-text: #eeebe2;
+  --shell-dim: #aab39f;
+  --shell-line: rgba(238, 235, 226, 0.09);
+  --focus: rgba(224, 122, 80, 0.5);
+  --green: #a3c46e;
+  --amber: #e2b85f;
+  --red: #f08a72;
+  --blue: #9db8cf;
+  --purple: #d1a9c4;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.25), 0 16px 36px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --glass: rgba(28, 17, 27, 0.92);
-  --overlay: rgba(6, 3, 6, 0.62);
+  --glass: rgba(35, 36, 31, 0.94);
+  --overlay: rgba(0, 0, 0, 0.55);
 }
 
-/* The temple border: a row of small woven triangles (gopuram), drawn as an
-   SVG mask so it takes any colour. Used on the sidebar's edge and in the
-   score meter. */
+/* Score bar segments and the nav marker, as masks that take any colour. */
 :root {
-  --temple: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M0 8 L6 0 L12 8 Z' fill='black'/></svg>");
-  --temple-v: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='12' viewBox='0 0 8 12'><path d='M0 0 L8 6 L0 12 Z' fill='black'/></svg>");
+  --temple: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><rect x='0' y='0' width='10' height='8' rx='2' fill='black'/></svg>");
+  --temple-v: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='12' viewBox='0 0 8 12'><rect x='0' y='0' width='3' height='12' rx='1.5' fill='black'/></svg>");
 }
 
 /* tinted backgrounds/borders derived from a status colour */
@@ -198,7 +195,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14.5px;
+  font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
@@ -207,21 +204,22 @@ body {
 ::selection { background: var(--zari-soft); color: var(--text); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 button { font-family: inherit; }
-/* Rozha One is the display voice (page titles, figures); every working
-   heading, label and button is Mukta. */
-h1 { font-family: var(--display); font-weight: 400; letter-spacing: -0.01em; }
-h2, h3, h4 { font-family: var(--font); font-weight: 700; letter-spacing: -0.01em; }
-.display { font-family: var(--display); font-weight: 400; }
+/* One family; hierarchy from weight and size. Titles are semibold and set
+   a little tight. */
+h1 { font-family: var(--display); font-weight: 600; letter-spacing: -0.022em; }
+h2, h3, h4 { font-family: var(--font); font-weight: 600; letter-spacing: -0.012em; }
+.display { font-family: var(--display); font-weight: 600; }
 a, .link-btn {
   color: var(--accent-text);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent-text) 35%, transparent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+  text-decoration-color: color-mix(in srgb, var(--accent-text) 30%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
 }
 a:hover, .link-btn:hover { text-decoration-color: currentColor; }
+.tnum, .score-mark b, .st-n, .tally b { font-variant-numeric: tabular-nums; }
 
-/* Earned: a skill you have, a match — set on a gold-thread chip. */
+/* A skill you have, a match: teal, the one colour that means "fits you". */
 .mark {
   background: var(--zari-soft);
   border-radius: 6px;
@@ -261,19 +259,12 @@ code {
 .page { }
 
 /* ---------- page header ---------- */
-.page-head { display: flex; align-items: flex-end; gap: 14px; padding: 6px 0 22px; margin-bottom: 22px; position: relative; }
-/* Under every page title: the temple border, woven in gold. */
-.page-head::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
-  background: linear-gradient(90deg, var(--zari), color-mix(in srgb, var(--zari) 40%, transparent) 70%, transparent);
-  -webkit-mask: var(--temple) repeat-x left bottom / 9px 6px;
-  mask: var(--temple) repeat-x left bottom / 9px 6px;
-}
+.page-head { display: flex; align-items: flex-end; gap: 14px; padding: 0 0 4px; margin-bottom: 28px; position: relative; }
 .page-head .ph-text { flex: 1; min-width: 0; }
-.page-head h1 { font-size: 28px; line-height: 1.15; letter-spacing: -0.005em; }
-.page-head.large h1 { font-size: 46px; line-height: 1.02; letter-spacing: -0.01em; }
+.page-head h1 { font-size: 30px; line-height: 1.12; letter-spacing: 0; }
+.page-head.large h1 { font-size: 40px; line-height: 1.05; letter-spacing: 0; }
 .page-head .ph-text h1 { overflow: hidden; text-overflow: ellipsis; }
-.page-head .ph-sub { font-size: 13.5px; color: var(--dim); margin-top: 6px; }
+.page-head .ph-sub { font-size: 15px; color: var(--dim); margin-top: 8px; }
 .page-head .ph-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
 .ph-eyebrow { font-size: 12px; color: var(--dim); font-weight: 550; margin-bottom: 2px; display: flex; gap: 6px; align-items: center; }
 .ph-eyebrow button { background: none; border: 0; color: var(--dim); font: inherit; cursor: pointer; padding: 0; }
@@ -310,7 +301,6 @@ code {
   border-radius: var(--r-lg);
   padding: 20px;
   position: relative;
-  box-shadow: var(--shadow-sm);
 }
 .card.flat { box-shadow: none; }
 .card.hoverable { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
@@ -485,9 +475,19 @@ label.field.invalid input { border-color: var(--red-line); }
 .seg-badge { background: var(--red); color: var(--surface); border-radius: 999px; font-size: 10.5px; font-weight: 700; min-width: 18px; padding: 1px 6px; line-height: 1.4; }
 .seg-count { background: var(--surface-3); color: var(--dim); border-radius: 999px; font-size: 10.5px; font-weight: 650; min-width: 18px; padding: 1px 6px; line-height: 1.4; }
 .seg button.on .seg-count { color: var(--text); }
-.seg.multi { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+/* Tabs (many options): words on a rule, the current one underlined in ink. */
+.seg.multi {
+  display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none;
+  gap: 22px; padding: 0; background: none; border: 0; border-bottom: 1px solid var(--stroke-2); border-radius: 0;
+}
 .seg.multi::-webkit-scrollbar { display: none; }
-.seg.multi button { flex: 0 0 auto; white-space: nowrap; }
+.seg.multi button {
+  flex: 0 0 auto; white-space: nowrap;
+  height: 40px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px;
+  font-size: 15px; font-weight: 500; color: var(--dim);
+}
+.seg.multi button:hover { color: var(--text); }
+.seg.multi button.on { background: none; box-shadow: none; color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 
 /* ---------- layout helpers ---------- */
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -497,11 +497,13 @@ label.field.invalid input { border-color: var(--red-line); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
 .empty { text-align: center; color: var(--dim); padding: 56px 20px; }
-.empty-state { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 40px 20px; color: var(--dim); }
-.empty-state .es-icon { width: 48px; height: 48px; border-radius: 14px; background: var(--zari-soft); border: 1px solid color-mix(in srgb, var(--zari) 45%, transparent); display: grid; place-items: center; color: var(--gold-text); margin-bottom: 6px; }
-.empty-state .es-icon svg { width: 20px; height: 20px; }
-.empty-state b { color: var(--text); font-size: 16px; font-weight: 700; }
-.empty-state p { font-size: 13px; max-width: 360px; }
+/* Empty states are a sentence and the next action, set like the rest of the
+   page: left-aligned, no icon tile. */
+.empty-state { display: grid; justify-items: start; gap: 6px; text-align: left; padding: 28px 24px; color: var(--dim); }
+.empty-state .es-icon { display: none; }
+.empty-state b { color: var(--text); font-size: 18px; font-weight: 700; }
+.empty-state p { font-size: 14.5px; max-width: 58ch; line-height: 1.55; }
+.empty-state > .btn, .empty-state .row-actions { margin-top: 8px; }
 
 /* ---------- sheet / modal ---------- */
 .overlay { position: fixed; inset: 0; background: var(--overlay); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: 40; animation: fadein 0.15s ease-out; }
@@ -547,27 +549,9 @@ label.field.invalid input { border-color: var(--red-line); }
 .link-row .link-url { font-size: 12px; color: var(--dim); word-break: break-all; min-width: 0; }
 
 /* ---------- settings ---------- */
-.hub-list { display: flex; flex-direction: column; gap: 0; }
-.hub-row {
-  display: flex; align-items: center; gap: 14px;
-  padding: 13px 16px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-.hub-row:hover { background: var(--raised); border-color: var(--stroke-2); }
-/* Each settings section on a small tile of peacock silk, its icon in gold thread. */
-.hub-icon {
-  width: 40px; height: 40px; min-width: 40px;
-  border-radius: 12px;
-  background: linear-gradient(150deg, var(--shell-2), var(--shell) 60%, color-mix(in srgb, var(--shell) 80%, #000));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  display: grid; place-items: center;
-  color: var(--zari);
-}
-.hub-icon svg { width: 18px; height: 18px; }
 .hub-text { flex: 1; min-width: 0; }
-.hub-title { font-weight: 700; font-size: 15px; }
-.hub-sub { font-size: 12.5px; color: var(--dim); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-title { font-weight: 600; font-size: 16px; }
+.hub-sub { font-size: 13.5px; color: var(--dim); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .settings-stack { display: flex; flex-direction: column; gap: 14px; }
 .settings-stack .card h3 { font-size: 17px; font-weight: 650; margin-bottom: 14px; display: flex; align-items: center; gap: 9px; }

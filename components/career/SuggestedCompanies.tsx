@@ -31,7 +31,7 @@ export default function SuggestedCompanies({ companies, onAdded }: { companies: 
     setBusy(name)
     try {
       await api.addCompany(name, url)
-      toast(`${name} added — scanning now. Matching openings will appear in Jobs.`, 'success')
+      toast(`${name} added and scanning now. Matching openings will appear in Jobs.`, 'success')
       onAdded()
     } catch (e) {
       toast((e as Error).message, 'error')

@@ -137,7 +137,7 @@ export default function ResumeStudio({ d, reload }: { d: ApplyDetail; reload: ()
     try {
       const nv = await career.compileVersion(id)
       setV(nv)
-      if (announce) toast(nv.compile_log?.ok ? `Compiled: ${nv.page_count} page${nv.page_count === 1 ? '' : 's'}` : 'Compile failed — see errors', nv.compile_log?.ok ? 'success' : 'error')
+      if (announce) toast(nv.compile_log?.ok ? `Compiled: ${nv.page_count} page${nv.page_count === 1 ? '' : 's'}` : 'Compile failed. See the errors.', nv.compile_log?.ok ? 'success' : 'error')
       if (!nv.compile_log?.ok) setTab('report')
       reload()
     } catch (e) {
@@ -172,7 +172,7 @@ export default function ResumeStudio({ d, reload }: { d: ApplyDetail; reload: ()
       const r = await career.generate(sid, hint)
       setVid(r.version_id)
       setHint('')
-      toast('Tailoring your resume — usually under a minute.', 'info')
+      toast('Tailoring your resume. This usually takes under a minute.', 'info')
       reload()
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -202,7 +202,7 @@ export default function ResumeStudio({ d, reload }: { d: ApplyDetail; reload: ()
     try {
       await career.manualAnswer(v.id, answer)
       setAnswer('')
-      toast('Got it — building the resume…', 'info')
+      toast('Got it. Building the resume…', 'info')
       reload()
     } catch (e) {
       toast((e as Error).message, 'error')

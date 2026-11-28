@@ -89,8 +89,8 @@ export default function TrackerPage() {
             : groups.submitted.length
               ? `${groups.submitted.length} applied${groups.week ? `, ${groups.week} this week` : ''}${groups.submitted.length >= 3 ? `, ${groups.heardPct}% heard back` : ''}`
               : total
-                ? 'Nothing submitted yet — finish one below and it moves to Applied.'
-                : 'Everything you apply to on a careers page, from start to offer.'
+                ? 'Nothing sent yet. Finish one below and it moves to Applied.'
+                : 'Everything you apply to, from the first form to the offer.'
         }
       />
       {err && <div className="err-box">{err}</div>}
