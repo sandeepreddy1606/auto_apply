@@ -75,12 +75,14 @@ export default function SettingsHubPage() {
         <section className="hub-group">
           <h2>Applying</h2>
           <div className="hub-list">
-            <Row
-              to="/settings/setup"
-              title="Setup and health"
-              sub={healthSub}
-              subClass={health?.fail ? 'warn-text' : health ? 'success-text' : ''}
-            />
+            {owner && (
+              <Row
+                to="/settings/setup"
+                title="Setup and health"
+                sub={healthSub}
+                subClass={health?.fail ? 'warn-text' : health ? 'success-text' : ''}
+              />
+            )}
             <Row
               to="/settings/preferences"
               title="Job preferences"

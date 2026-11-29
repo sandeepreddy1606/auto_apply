@@ -82,6 +82,38 @@ function toLlmError(e: unknown): LlmError {
 const isSchemaRejection = (e: unknown): boolean =>
   e instanceof Anthropic.BadRequestError && /schema|output_config|format/i.test(e.message)
 
+/**
+ * Stream plain text (no JSON schema), for replies that are spoken as they
+ * arrive. Yields text deltas; returns the text with its usage and cost.
+ */
+export async function* streamAnthropicText(req: LlmRequest, route: Route, timeoutMs: number): AsyncGenerator<string, { text: string; model: string; usage: Usage; costUsd: number }> {
+  const c = getClient()
+  const params = buildParams(req, route, false)
+  // Plain text out: drop the JSON instructions buildParams adds for unstructured calls.
+  params.system = [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }]
+  let text = ''
+  try {
+    const stream = c.messages.stream(params, { timeout: timeoutMs })
+    for await (const ev of stream) {
+      if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
+        text += ev.delta.text
+        yield ev.delta.text
+      }
+    }
+    const msg = await stream.finalMessage()
+    if (msg.stop_reason === 'refusal') throw new LlmError('failed', 'Claude declined this request.')
+    const usage: Usage = {
+      input_tokens: msg.usage.input_tokens,
+      output_tokens: msg.usage.output_tokens,
+      cache_read_input_tokens: msg.usage.cache_read_input_tokens ?? 0,
+      cache_creation_input_tokens: msg.usage.cache_creation_input_tokens ?? 0,
+    }
+    return { text, model: msg.model, usage, costUsd: costUsd(route.tier, usage) }
+  } catch (e) {
+    throw toLlmError(e)
+  }
+}
+
 export interface ApiResult {
   data: unknown
   model: string

@@ -17,6 +17,7 @@ import BrandMark from './BrandMark'
 import CommandPalette from './CommandPalette'
 import { BookIcon, BriefcaseIcon, BuildingIcon, GearIcon, GridIcon, KanbanIcon, MicIcon, SearchIcon } from './Icons'
 import { NavigationProvider, useNavigate } from './Navigation'
+import OnboardingGate from './OnboardingGate'
 import StaleGuard from './StaleGuard'
 import { ToastProvider } from './Toast'
 
@@ -49,10 +50,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-/** Sign-in pages render full-screen, without the sidebar and tab bar. */
+/** Sign-in pages and first-run setup render full-screen, without the sidebar and tab bar. */
 function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  return isAuthRoute(pathname) ? <>{children}</> : <Chrome>{children}</Chrome>
+  if (isAuthRoute(pathname) || pathname === '/welcome') return <>{children}</>
+  return (
+    <>
+      <OnboardingGate />
+      <Chrome>{children}</Chrome>
+    </>
+  )
 }
 
 function UserChip() {

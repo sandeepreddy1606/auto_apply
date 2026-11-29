@@ -264,7 +264,7 @@ export default function ResumeStudio({ d, reload }: { d: ApplyDetail; reload: ()
 
       {generating && (
         <div className="ok-box" style={{ marginBottom: 12 }}>
-          <span className="spin" /> Claude is tailoring your resume to this job, then it’s checked, compiled and fitted to your page limit…
+          <span className="spin" /> Tailoring your resume to this job, then checking it, compiling it and fitting it to your page limit…
         </div>
       )}
       {v?.status === 'failed' && <div className="err-box" style={{ marginBottom: 12 }}>{v.error}</div>}

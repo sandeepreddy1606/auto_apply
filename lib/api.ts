@@ -68,11 +68,13 @@ export function signalUnauthorized(path: string, status: number): void {
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  // A FormData body (file upload) sets its own multipart Content-Type with the boundary.
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
   const res = await fetch(path, {
     ...options,
     credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(options.headers || {}),
     },
   })

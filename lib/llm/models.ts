@@ -42,9 +42,12 @@ export const ROUTES: Record<string, Route> = {
   'resume.tailor': { tier: 'sonnet', effort: 'medium', thinking: true, maxTokens: 16000 },
   'interview.feedback': { tier: 'sonnet', effort: 'medium', thinking: true, maxTokens: 16000 },
   // A live conversation: some judgement, but it must be quick and cheap.
-  'interview.turn': { tier: 'haiku', effort: 'low', thinking: true, maxTokens: 6000 },
+  // A spoken turn: the first word matters more than deliberation (thinking added ~15 s).
+  'interview.turn': { tier: 'haiku', effort: 'low', thinking: false, maxTokens: 2000 },
   // Fallbacks behind the free rules: extraction and short answers.
   'apply.answers': HAIKU_FAST,
+  // Reading an uploaded resume when the rules couldn't: long output, no reasoning needed.
+  'resume.extract': { tier: 'haiku', effort: 'low', thinking: false, maxTokens: 12000 },
   test: { tier: 'haiku', effort: 'low', thinking: false, maxTokens: 200 },
 }
 

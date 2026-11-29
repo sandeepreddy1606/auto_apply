@@ -23,10 +23,12 @@ import { maybeUserId, currentUserId } from '@/lib/server/tenant'
 import { findTool, runTool } from '@/lib/setup/tools'
 import type { AiConfig } from '@/lib/types'
 
-import { apiKeyConfigured, runAnthropic } from './anthropic'
+import { apiKeyConfigured, runAnthropic, streamAnthropicText } from './anthropic'
+import { close as closeCli, streamTurn } from './cli-session'
 import { LlmError } from './errors'
 import type { LlmRequest } from './errors'
 import { MODELS, routeFor } from './models'
+import { AI_BUSY, customerMessage, isAdmin } from './public'
 
 export { LlmError }
 export type { LlmRequest }
@@ -120,7 +122,9 @@ export async function runClaudeCode(
       '--tools', '',
       '--system-prompt', req.system,
       '--no-session-persistence',
-      ...(ai.model ? ['--model', ai.model] : []),
+      // Blank model: the task's route picks it (sonnet/haiku), never the CLI's own default,
+      // which may be a model this account can't use.
+      '--model', ai.model || routeFor(req.purpose).tier,
     ]
     const r = await runTool(bin, args, { cwd, input: req.prompt, timeoutMs: ai.timeout_s * 1000, env: subscriptionOnlyEnv() })
     if (r.timedOut) throw new LlmError('timeout', `Claude didn't answer within ${ai.timeout_s}s.`)
@@ -248,7 +252,34 @@ async function generateViaApi<T>(
  * Run a JSON-producing AI call. `validate` must throw on bad output; it runs on
  * provider output and on pasted manual answers alike.
  */
+/**
+ * Run a JSON-producing AI call. Customers never see provider names or
+ * technical errors: for them a failure becomes a short friendly message, and
+ * manual mode (paste an answer yourself) is not offered. The owner sees the
+ * real detail. See lib/llm/public.ts.
+ */
 export async function generateJson<T>(
+  req: LlmRequest,
+  validate: (raw: unknown) => T,
+  opts: { allowCache?: boolean; ai?: AiConfig } = {},
+): Promise<LlmResult<T>> {
+  if (isAdmin()) return generateJsonDetailed(req, validate, opts)
+  let r: LlmResult<T>
+  try {
+    r = await generateJsonDetailed(req, validate, opts)
+  } catch (e) {
+    const err = e instanceof LlmError ? e : new LlmError('failed', (e as Error).message)
+    console.warn(`[autoapply.ai] ${req.purpose} failed for a customer (${err.code}): ${err.message}`)
+    throw new LlmError(err.code, customerMessage(err.code))
+  }
+  if (r.kind === 'manual') {
+    console.warn(`[autoapply.ai] ${req.purpose} needs manual mode for a customer: ${r.reason}`)
+    throw new LlmError('failed', AI_BUSY)
+  }
+  return r
+}
+
+async function generateJsonDetailed<T>(
   req: LlmRequest,
   validate: (raw: unknown) => T,
   opts: { allowCache?: boolean; ai?: AiConfig } = {},
@@ -304,6 +335,78 @@ export async function generateJson<T>(
     return toManual(`Claude Code: ${lastErr.message}`)
   }
   throw lastErr ?? new LlmError('failed', 'AI call failed')
+}
+
+// ---------- streamed text (live conversations) ----------
+
+export interface StreamRequest extends LlmRequest {
+  /**
+   * A live conversation: on the Claude Code CLI one process is kept per key,
+   * and only `next` (what's new) is sent when it has seen `history - 1` messages.
+   */
+  live?: { key: string; history: number; next: string }
+}
+
+/**
+ * Stream a plain-text reply (no JSON schema), so it can be shown or spoken as
+ * it arrives. Same budget, cap, logging and customer-safe errors as
+ * generateJson. Yields text deltas; returns the whole text.
+ */
+export async function* streamText(req: StreamRequest): AsyncGenerator<string, string> {
+  const ai = settingsStore.loadServer().ai
+  const hash = inputHash(req)
+  const started = Date.now()
+  const fail = (e: unknown): LlmError => {
+    const err = e instanceof LlmError ? e : new LlmError('failed', (e as Error)?.message ?? 'failed')
+    if (isAdmin()) return err
+    console.warn(`[autoapply.ai] ${req.purpose} stream failed for a customer (${err.code}): ${err.message}`)
+    return new LlmError(err.code, customerMessage(err.code))
+  }
+  if (ai.provider === 'manual') throw fail(new LlmError('failed', 'Live AI is off: Settings → AI is set to manual.'))
+
+  if (ai.provider === 'anthropic-api') {
+    const route = routeFor(req.purpose)
+    const budget = dailyBudgetUsd()
+    if ((await spentTodayUsd()) >= budget) throw fail(new LlmError('cap', `Today’s AI budget ($${budget}) is used up.`))
+    try {
+      const r = yield* streamAnthropicText(req, route, ai.timeout_s * 1000)
+      await logCall({
+        provider: 'anthropic-api', purpose: req.purpose, hash, req, output: r.text, status: 'done', ok: true, ms: Date.now() - started,
+        model: r.model, inputTokens: r.usage.input_tokens + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0),
+        outputTokens: r.usage.output_tokens, costUsd: r.costUsd,
+      })
+      return r.text
+    } catch (e) {
+      await logCall({ provider: 'anthropic-api', purpose: req.purpose, hash, req, status: 'failed', ok: false, ms: Date.now() - started, error: (e as Error).message, model: MODELS[route.tier].id })
+      throw fail(e)
+    }
+  }
+
+  // Claude Code CLI.
+  if ((await callsToday()) >= ai.daily_cap) throw fail(new LlmError('cap', `Daily AI cap (${ai.daily_cap}) reached — raise it in Settings → AI.`))
+  const bin = claudePath(ai)
+  if (!bin) throw fail(new LlmError('not_installed', 'Claude Code CLI not found.'))
+  const live = req.live ?? { key: `once-${hash}-${started}`, history: 0, next: req.prompt }
+  try {
+    const text = yield* streamTurn({
+      key: live.key,
+      bin,
+      model: ai.model || routeFor(req.purpose).tier,
+      thinking: routeFor(req.purpose).thinking,
+      env: subscriptionOnlyEnv(),
+      system: req.system,
+      history: live.history,
+      full: req.prompt,
+      next: live.next,
+      timeoutMs: ai.timeout_s * 1000,
+    })
+    if (!req.live) closeCli(live.key)
+    await logCall({ provider: 'claude-code', purpose: req.purpose, hash, req, output: text, status: 'done', ok: true, ms: Date.now() - started })
+    return text
+  } catch (e) {
+    await logCall({ provider: 'claude-code', purpose: req.purpose, hash, req, status: 'failed', ok: false, ms: Date.now() - started, error: (e as Error).message })
+    throw fail(e)
+  }
 }
 
 /** A pasted manual answer: validate, then record it so the pipeline can continue. */

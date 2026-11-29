@@ -91,3 +91,9 @@ export function intParam(value: string, what = 'id'): number {
 }
 
 export const asString = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** Server administration (installs, the server's browser, AI settings): owner only. */
+export async function requireOwner(): Promise<void> {
+  const { isOwner } = await import('./tenant')
+  if (!isOwner()) throw new HttpError(403, 'Only the account owner can do this.')
+}

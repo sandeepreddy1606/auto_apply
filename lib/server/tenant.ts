@@ -64,3 +64,9 @@ export function maybeUserId(): number | null {
     return null
   }
 }
+
+/** The owner (the first account), or anyone on the local single-user app. */
+export function isOwner(): boolean {
+  if (!isMultiUser()) return true
+  return maybeUserId() === LOCAL_USER_ID
+}

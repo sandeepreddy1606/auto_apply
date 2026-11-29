@@ -1,8 +1,15 @@
-import { ChatIcon, CodeIcon, LayersIcon } from '@/components/Icons'
+import { BriefcaseIcon, ChatIcon, CodeIcon, DocIcon, LayersIcon, SparkIcon } from '@/components/Icons'
 import { splitCode, VERDICTS } from '@/lib/interviews'
 import type { InterviewKind, Verdict } from '@/lib/interviews'
 
-export const KIND_ICON: Record<InterviewKind, typeof CodeIcon> = { coding: CodeIcon, 'system-design': LayersIcon, behavioral: ChatIcon }
+export const KIND_ICON: Record<InterviewKind, typeof CodeIcon> = {
+  coding: CodeIcon,
+  'system-design': LayersIcon,
+  behavioral: ChatIcon,
+  resume: DocIcon,
+  technical: SparkIcon,
+  hr: BriefcaseIcon,
+}
 
 /** `code` and **bold** inside a line, as elements. Everything else stays plain text. */
 function Inline({ text }: { text: string }) {

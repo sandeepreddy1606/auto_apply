@@ -15,8 +15,11 @@ import PageHeader from '@/components/PageHeader'
 import { useToast } from '@/components/Toast'
 import { request } from '@/lib/api'
 import { findCourse, findLesson } from '@/lib/courses'
-import { KINDS, LEVELS, VERDICTS } from '@/lib/interviews'
-import type { Feedback, Session } from '@/lib/interviews'
+import { streamTurn } from '@/components/interviews/turnClient'
+import type { TurnBody } from '@/components/interviews/turnClient'
+import VideoRoom from '@/components/interviews/VideoRoom'
+import { againInput, INTERVIEWER_NAMES, KINDS, LEVELS, STAGES, stageOf, transcriptMarkdown, VERDICTS, voiceSummary } from '@/lib/interviews'
+import type { Feedback, Session, SessionSummary } from '@/lib/interviews'
 
 type Busy = null | 'reply' | 'hint' | 'feedback'
 
@@ -85,32 +88,55 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
     writeDraft(id, v)
   }
 
-  const send = async (hint: boolean) => {
-    if (!s || busy) return
-    if (!hint && !text.trim()) return
-    setBusy(hint ? 'hint' : 'reply')
+  /** The interviewer's reply as it streams in. */
+  const [streaming, setStreaming] = useState('')
+
+  const turn = async (body: TurnBody, kind: Busy) => {
+    setBusy(kind)
+    setStreaming('')
     try {
-      const next = await request<Session>(`/api/interviews/${id}/reply`, { method: 'POST', body: JSON.stringify({ text: hint ? '' : text, hint }) })
+      const next = await streamTurn(id, body, (say) => setStreaming((t) => (t ? `${t} ${say}` : say)))
       setS(next)
-      if (!hint) onType('')
+      return true
     } catch (e) {
       toast((e as Error).message, 'error')
+      return false
     } finally {
+      setStreaming('')
       setBusy(null)
       boxRef.current?.focus()
     }
   }
 
-  const getFeedback = async () => {
-    if (!s) return
-    if (!s.done && !window.confirm('End the interview now and get your feedback?')) return
+  const send = async (hint: boolean) => {
+    if (!s || busy) return
+    if (!hint && !text.trim()) return
+    if (await turn({ text: hint ? '' : text, hint }, hint ? 'hint' : 'reply')) {
+      if (!hint) onType('')
+    }
+  }
+
+  // A new chat interview: the interviewer opens as soon as the room loads.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!s || s.mode === 'video' || s.messages.length || s.feedback || opened.current) return
+    opened.current = true
+    void turn({ opening: true }, 'reply')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s])
+
+  const getFeedback = async (confirmed = false): Promise<boolean> => {
+    if (!s) return false
+    if (!confirmed && !s.done && !window.confirm('End the interview now and get your feedback?')) return false
     setBusy('feedback')
     try {
       setS(await request<Session>(`/api/interviews/${id}/feedback`, { method: 'POST' }))
       writeDraft(id, '')
       window.scrollTo({ top: 0, behavior: 'smooth' })
+      return true
     } catch (e) {
       toast((e as Error).message, 'error')
+      return false
     } finally {
       setBusy(null)
     }
@@ -129,7 +155,14 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
   }
   if (!s) return <div className="room"><p className="iv-muted">Loading the interview…</p></div>
 
+  // Face-to-face rounds run in the call screen until the debrief is written.
+  if (s.mode === 'video' && !s.feedback) {
+    return <VideoRoom s={s} setS={setS} onFeedback={() => getFeedback(true)} feedbackBusy={busy === 'feedback'} />
+  }
+
   const Icon = KIND_ICON[s.kind]
+  const stages = STAGES[s.kind]
+  const stageIdx = Math.max(0, stages.findIndex((x) => x.id === stageOf(s)))
   const elapsed = (s.endedAt ? new Date(s.endedAt).getTime() : now) - new Date(s.startedAt).getTime()
   const over = elapsed > s.minutes * 60000
   const answered = s.messages.some((m) => m.role === 'candidate')
@@ -153,6 +186,14 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
         )}
       </div>
 
+      {!s.feedback && (
+        <ol className="vr-stages chat-stages" aria-label="Interview stages">
+          {stages.map((x, i) => (
+            <li key={x.id} className={i < stageIdx ? 'done' : i === stageIdx ? 'on' : ''} aria-current={i === stageIdx ? 'step' : undefined}><span>{x.label}</span></li>
+          ))}
+        </ol>
+      )}
+
       {s.feedback && <Report s={s} feedback={s.feedback} elapsed={elapsed} />}
 
       <section className={`chat ${s.feedback ? 'past' : ''}`} aria-label="Transcript">
@@ -162,8 +203,9 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
             <li key={i} className={`msg ${m.role} ${m.hint ? 'hint' : ''}`}>
               {m.role === 'interviewer' && <span className="msg-av" aria-hidden="true"><MicIcon /></span>}
               <div className="msg-body">
-                <span className="msg-who">{m.role === 'interviewer' ? 'Interviewer' : 'You'}</span>
+                <span className="msg-who">{m.role === 'interviewer' ? INTERVIEWER_NAMES[s.style ?? 'balanced'] : 'You'}</span>
                 {m.hint ? <p className="msg-p hint-note">Asked for a hint</p> : <MessageText text={m.text} />}
+                {m.show && <div className="msg-show"><MessageText text={m.show} /></div>}
               </div>
             </li>
           ))}
@@ -171,8 +213,8 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
             <li className="msg interviewer pending" aria-live="polite">
               <span className="msg-av" aria-hidden="true"><MicIcon /></span>
               <div className="msg-body">
-                <span className="msg-who">Interviewer</span>
-                <span className="typing" aria-label="The interviewer is thinking"><i /><i /><i /></span>
+                <span className="msg-who">{INTERVIEWER_NAMES[s.style ?? 'balanced']}</span>
+                {streaming ? <p className="msg-p">{streaming}</p> : <span className="typing" aria-label="The interviewer is thinking"><i /><i /><i /></span>}
               </div>
             </li>
           )}
@@ -228,7 +270,46 @@ export default function InterviewRoom({ params }: { params: Promise<{ id: string
 
 function Report({ s, feedback: f, elapsed }: { s: Session; feedback: Feedback; elapsed: number }) {
   const navigate = useNavigate()
+  const toast = useToast()
+  const [starting, setStarting] = useState<string | null>(null)
+  const [prev, setPrev] = useState<number | null>(null)
   const avg = f.scores.reduce((n, x) => n + x.score, 0) / Math.max(1, f.scores.length)
+  const weakest = [...f.scores].sort((a, b) => a.score - b.score)[0]
+  const answers = s.messages.filter((m) => m.role === 'candidate' && !m.hint).length
+
+  // Compare with the previous debriefed round of the same kind.
+  useEffect(() => {
+    request<SessionSummary[]>('/api/interviews')
+      .then((list) => {
+        const earlier = list.filter((x) => x.kind === s.kind && x.id !== s.id && x.score != null && x.startedAt < s.startedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+        setPrev(earlier?.score ?? null)
+      })
+      .catch(() => {})
+  }, [s.id, s.kind, s.startedAt])
+
+  const again = async (focus: string, key: string) => {
+    setStarting(key)
+    try {
+      const next = await request<Session>('/api/interviews', { method: 'POST', body: JSON.stringify(againInput(s, focus)) })
+      navigate(`/interviews/${next.id}`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+      setStarting(null)
+    }
+  }
+
+  const download = () => {
+    const blob = new Blob([transcriptMarkdown(s)], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `interview-${s.kind}-${s.startedAt.slice(0, 10)}.md`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const voice = voiceSummary(s)
   const lessons = f.practise.map((ref) => {
     const [slug, id] = ref.split('/')
     const c = findCourse(slug)
@@ -242,7 +323,14 @@ function Report({ s, feedback: f, elapsed }: { s: Session; feedback: Feedback; e
         <div className="rp-verdict">
           <h2 id="report-h" className={`rp-title ${VERDICT_TONE[f.verdict]}`}>{VERDICTS[f.verdict]}</h2>
           <p className="rp-summary">{f.summary}</p>
-          <p className="rp-meta">{Math.round(elapsed / 60000)} min · {s.messages.filter((m) => m.role === 'candidate').length} answers · average {avg.toFixed(1)} of 4</p>
+          <p className="rp-meta">
+            {Math.round(elapsed / 60000)} min · {answers} {answers === 1 ? 'answer' : 'answers'} · average {avg.toFixed(1)} of 4
+            {prev != null && (
+              <span className={`rp-delta ${avg - prev > 0.05 ? 'up' : avg - prev < -0.05 ? 'down' : ''}`}>
+                {avg - prev > 0.05 ? `▲ ${(avg - prev).toFixed(1)}` : avg - prev < -0.05 ? `▼ ${(prev - avg).toFixed(1)}` : 'Same'} vs your last {KINDS[s.kind].label.toLowerCase()} round
+              </span>
+            )}
+          </p>
         </div>
         <ul className="rp-scores">
           {f.scores.map((x) => (
@@ -270,6 +358,59 @@ function Report({ s, feedback: f, elapsed }: { s: Session; feedback: Feedback; e
         </div>
       </div>
 
+      {!!f.moments?.length && (
+        <div className="rp-block moments">
+          <h3>Answer by answer</h3>
+          <ol className="rpm-list">
+            {f.moments.map((m, i) => (
+              <li key={i} className={`rpm ${m.rating}`}>
+                <div className="rpm-top">
+                  <span className="rpm-q">{m.question}</span>
+                  <span className={`rpm-tag ${m.rating}`}>{m.rating === 'strong' ? 'Strong' : m.rating === 'ok' ? 'Okay' : 'Weak'}</span>
+                </div>
+                <p>{m.note}</p>
+                {m.better && (
+                  <details>
+                    <summary>A stronger answer</summary>
+                    <p className="rpm-better">{m.better}</p>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {voice && (
+        <div className="rp-block voice">
+          <h3>How you sounded</h3>
+          <dl className="rp-voice">
+            <div>
+              <dt>Pace</dt>
+              <dd>{voice.wpm}<small> words a minute</small></dd>
+              <p>{voice.wpm < 110 ? 'On the slow side. Fine while you think, but keep explanations moving.' : voice.wpm > 170 ? 'Fast. Slow down when you explain the key idea so it lands.' : 'A clear, comfortable pace.'}</p>
+            </div>
+            <div>
+              <dt>Filler words</dt>
+              <dd>{voice.fillers}<small> ({voice.fillersPerMin} a minute)</small></dd>
+              <p>{voice.fillersPerMin > 6 ? 'Noticeable. A short silent pause sounds more confident than “um” or “like”.' : voice.fillersPerMin > 2 ? 'A few. Pausing instead of filling would tighten it.' : 'Very few. Your answers sound composed.'}</p>
+            </div>
+            {voice.waitSec != null && (
+              <div>
+                <dt>Before answering</dt>
+                <dd>{voice.waitSec}<small> s on average</small></dd>
+                <p>{voice.waitSec > 8 ? 'Long silences. Say what you’re thinking (“Let me think about the edge cases…”) so they can follow you.' : voice.waitSec < 1 ? 'Very quick. It’s fine to take a beat to structure your answer.' : 'A natural pause to collect your thoughts.'}</p>
+              </div>
+            )}
+            <div>
+              <dt>Longest answer</dt>
+              <dd>{fmtClock(voice.longestSec * 1000)}</dd>
+              <p>{voice.longestSec > 150 ? 'Long. Give the headline first, then the detail if they ask.' : 'Well sized for a spoken answer.'}</p>
+            </div>
+          </dl>
+        </div>
+      )}
+
       {f.ideal && (
         <div className="rp-block ideal">
           <h3>What a strong answer covers</h3>
@@ -293,7 +434,14 @@ function Report({ s, feedback: f, elapsed }: { s: Session; feedback: Feedback; e
       )}
 
       <div className="rp-again">
-        <button className="btn primary" onClick={() => navigate('/interviews')}>Practise another round</button>
+        {weakest && weakest.score < 4 && (
+          <button className="btn primary" onClick={() => void again(`${weakest.area}${weakest.note ? ` (${weakest.note})` : ''}`, 'focus')} disabled={!!starting}>
+            {starting === 'focus' ? 'Setting up…' : <>Retake, focusing on {weakest.area.toLowerCase()}<ArrowRightIcon /></>}
+          </button>
+        )}
+        <button className="btn" onClick={() => void again('', 'same')} disabled={!!starting}>{starting === 'same' ? 'Setting up…' : 'Same round again'}</button>
+        <button className="btn" onClick={() => navigate('/interviews')}>Another round</button>
+        <button className="btn" onClick={download}>Download transcript</button>
       </div>
     </section>
   )
