@@ -14,7 +14,7 @@ import { TurnReader } from '@/lib/interviews/turn-stream'
 import type { Session } from '@/lib/interviews'
 
 const session = (over: Partial<Session> = {}): Session => ({
-  ...newSession({ kind: 'coding', topic: 'Sliding window', level: 'mid', minutes: 45, role: '', mode: 'chat', style: 'balanced', useResume: false, jobId: null, focus: '' }, 'abc', '2026-11-28T10:00:00.000Z'),
+  ...newSession({ kind: 'coding', topic: 'Sliding window', level: 'mid', minutes: 45, role: '', mode: 'chat', style: 'balanced', useResume: false, resume: 'none', jobId: null, focus: '' }, 'abc', '2026-11-28T10:00:00.000Z'),
   ...over,
 })
 
@@ -31,7 +31,7 @@ describe('setting up an interview', () => {
   test('parseNewSession rejects unknown rounds and cleans the rest', () => {
     assert.equal(typeof parseNewSession({ kind: 'trivia' }), 'string')
     const ok = parseNewSession({ kind: 'behavioral', topic: 'made up', level: 'boss', minutes: 7, role: '  Backend engineer  ' })
-    assert.deepEqual(ok, { kind: 'behavioral', topic: SURPRISE, level: 'mid', minutes: KINDS.behavioral.minutes, role: 'Backend engineer', mode: 'video', style: 'balanced', useResume: true, jobId: null, focus: '' })
+    assert.deepEqual(ok, { kind: 'behavioral', topic: SURPRISE, level: 'mid', minutes: KINDS.behavioral.minutes, role: 'Backend engineer', mode: 'video', style: 'balanced', useResume: true, resume: 'default', jobId: null, focus: '' })
     const chat = parseNewSession({ kind: 'coding', mode: 'chat', style: 'tough', useResume: false, jobId: '42' }) as { mode: string; style: string; useResume: boolean; jobId: number }
     assert.deepEqual([chat.mode, chat.style, chat.useResume, chat.jobId], ['chat', 'tough', false, 42])
     // A resume deep-dive always uses the resume.

@@ -57,6 +57,17 @@ export const HANDLERS: Record<string, Handler> = {
     }
     return { ok: true }
   },
+  async 'interview.debrief'(t) {
+    const { writeDebrief } = await import('@/lib/interviews/store')
+    await writeDebrief(String(t.payload.id ?? ''))
+    return { ok: true }
+  },
+  async 'resume.prepare'(t) {
+    const { prepareForBatch } = await import('@/lib/apply/batch')
+    const sid = num(t.payload.session_id, 'session_id')
+    await withSessionFailure(sid, () => prepareForBatch(sid, t.payload.tailor === true))
+    return { ok: true }
+  },
   async 'apply.fill'(t) {
     const { runFill } = await import('@/lib/apply/executor')
     const sid = num(t.payload.session_id, 'session_id')

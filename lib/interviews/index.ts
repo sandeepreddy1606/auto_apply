@@ -11,6 +11,11 @@
 import { COURSES, lessonsOf } from '@/lib/courses'
 import { fence, kv, systemPrompt, userPrompt } from '@/lib/llm/prompts'
 
+import { durationMin, statusOf } from './lifecycle'
+import type { EndReason, SessionStatus } from './lifecycle'
+
+export * from './lifecycle'
+
 export type InterviewKind = 'coding' | 'system-design' | 'behavioral' | 'resume' | 'technical' | 'hr'
 export type InterviewerStyle = 'friendly' | 'balanced' | 'tough'
 export type Seniority = 'junior' | 'mid' | 'senior'
@@ -91,9 +96,32 @@ export interface Session {
   useResume?: boolean
   /** Something to test again, e.g. the weakest area from a previous debrief. */
   focus?: string
-  /** Set when the candidate joins; the clock counts from here. Older sessions count from startedAt. */
+  /** Where the interview is (lifecycle.ts). Older sessions have none: statusOf() works it out. */
+  status?: SessionStatus
+  endReason?: EndReason
+  /** When it was set up. */
+  createdAt?: string
+  /** The clock's start: set when the candidate joins, moved forward by time spent away. */
   startedAt: string
   endedAt: string | null
+  /** Last sign of the candidate in the room (heartbeat or turn). */
+  lastSeenAt?: string
+  /** The tab that holds the interview: only it may send turns. */
+  lease?: string
+  /** The last answer's id, so a retry returns the saved reply instead of answering twice. */
+  lastTurn?: string
+  /** Which resume the interviewer read, for the setup summary and the report. */
+  resumeLabel?: string
+  /** Times the candidate left full screen during the interview. */
+  integrity?: { fullscreenExits: number }
+  /** When the current pause began (the clock is stopped), if paused. */
+  pausedAt?: string
+  /** Pauses used so far. */
+  pauses?: number
+  /** When the debrief was asked for (for the time-out). */
+  scoringAt?: string
+  /** Why the debrief failed, when it did. */
+  error?: string
   /** The interviewer has wrapped up; only feedback is left. */
   done: boolean
   messages: Message[]
@@ -114,6 +142,11 @@ export interface SessionSummary {
   score: number | null
   mode?: InterviewMode
   jobTitle?: string
+  status: SessionStatus
+  createdAt: string
+  minutes: number
+  /** How long it ran, in minutes (null before it starts). */
+  duration: number | null
 }
 
 export const KINDS: Record<InterviewKind, { label: string; blurb: string; minutes: number; areas: string[] }> = {
@@ -254,7 +287,9 @@ export function topicsFor(kind: InterviewKind): string[] {
 export const NEEDS_RESUME: ReadonlySet<InterviewKind> = new Set(['resume'])
 
 export const LEVELS: Record<Seniority, string> = { junior: 'Junior', mid: 'Mid-level', senior: 'Senior' }
-export const LENGTHS = [20, 30, 45]
+export const LENGTHS = [15, 20, 30, 45, 60]
+/** The rounds shown first on the dashboard. */
+export const POPULAR: InterviewKind[] = ['coding', 'behavioral', 'resume']
 export const VERDICTS: Record<Verdict, string> = {
   'strong-hire': 'Strong hire',
   hire: 'Hire',
@@ -266,7 +301,6 @@ export const VERDICTS: Record<Verdict, string> = {
 /** Limits that keep one session and one prompt a sane size. */
 export const MAX_REPLY = 8000
 export const MAX_TURNS = 40
-export const MAX_SESSIONS = 30
 /** Output from running code in the editor, sent with the answer. */
 export const MAX_RUN_OUTPUT = 3000
 export const MAX_FOCUS = 200
@@ -282,11 +316,14 @@ export function dailyLimit(multiUser: boolean, env: string | undefined): number 
   return multiUser ? 10 : 0
 }
 
-/** How many interviews were created since local midnight. */
-export function startedToday(list: { startedAt: string }[], now: Date): number {
+/**
+ * How many interviews were started (joined) since local midnight. Ones set up
+ * but never started don't count, so leaving at the device check costs nothing.
+ */
+export function startedToday(list: { startedAt: string; status?: SessionStatus }[], now: Date): number {
   const midnight = new Date(now)
   midnight.setHours(0, 0, 0, 0)
-  return list.filter((s) => new Date(s.startedAt).getTime() >= midnight.getTime()).length
+  return list.filter((s) => s.status !== 'ready' && s.status !== 'abandoned' && new Date(s.startedAt).getTime() >= midnight.getTime()).length
 }
 
 // ---------- creating and reading sessions ----------
@@ -301,6 +338,8 @@ export interface NewSessionInput {
   style: InterviewerStyle
   /** Give the interviewer the candidate's resume. */
   useResume: boolean
+  /** Which resume: 'default' (your main resume), 'pdf:<id>' (from Settings → Resumes), 'upload:<ref>' (uploaded for interviews), or 'none'. */
+  resume: string
   /** Practise for this saved job. */
   jobId: number | null
   /** Something to test again (from "Practise this again" on a debrief). */
@@ -311,7 +350,12 @@ export interface NewSessionInput {
 export interface SessionContext {
   context: string
   jobTitle: string
+  /** Which resume was used, in words ("Your main resume", "resume-2026.pdf"). */
+  resumeLabel?: string
 }
+
+/** A resume choice the setup page may send. */
+export const RESUME_REF = /^(default|none|pdf:[\w.-]{1,80}|upload:[a-f0-9]{8,40})$/
 
 /** Check what the lobby sent; returns the cleaned input or an error message. */
 export function parseNewSession(b: Record<string, unknown>): NewSessionInput | string {
@@ -324,9 +368,11 @@ export function parseNewSession(b: Record<string, unknown>): NewSessionInput | s
   const mode: InterviewMode = b.mode === 'chat' ? 'chat' : 'video'
   const style = (typeof b.style === 'string' && b.style in STYLES ? b.style : 'balanced') as InterviewerStyle
   const jobId = Number.isInteger(Number(b.jobId)) && Number(b.jobId) > 0 ? Number(b.jobId) : null
-  const useResume = b.useResume !== false || NEEDS_RESUME.has(kind)
+  const rawResume = typeof b.resume === 'string' && RESUME_REF.test(b.resume) ? b.resume : b.useResume === false ? 'none' : 'default'
+  const resume = rawResume === 'none' && NEEDS_RESUME.has(kind) ? 'default' : rawResume
+  const useResume = resume !== 'none'
   const focus = typeof b.focus === 'string' ? b.focus.replace(/\s+/g, ' ').trim().slice(0, MAX_FOCUS) : ''
-  return { kind, topic, level, minutes, role, mode, style, useResume, jobId, focus }
+  return { kind, topic, level, minutes, role, mode, style, useResume, resume, jobId, focus }
 }
 
 export function newSession(input: NewSessionInput, id: string, now: string, ctx: SessionContext = { context: '', jobTitle: '' }): Session {
@@ -338,6 +384,8 @@ export function newSession(input: NewSessionInput, id: string, now: string, ctx:
     ...(ctx.jobTitle ? { jobTitle: ctx.jobTitle } : {}),
     ...(ctx.jobTitle && input.jobId ? { jobId: input.jobId } : {}),
     ...(input.focus ? { focus: input.focus } : {}),
+    ...(ctx.resumeLabel ? { resumeLabel: ctx.resumeLabel } : {}),
+    status: 'ready', createdAt: now,
     startedAt: now, endedAt: null, done: false, messages: [], feedback: null,
   }
 }
@@ -347,6 +395,7 @@ export function againInput(s: Session, focus = ''): NewSessionInput {
   return {
     kind: s.kind, topic: s.topic, level: s.level, minutes: s.minutes, role: s.role,
     mode: s.mode ?? 'chat', style: s.style ?? 'balanced', useResume: s.useResume ?? Boolean(s.context),
+    resume: (s.useResume ?? Boolean(s.context)) ? 'default' : 'none',
     jobId: s.jobId ?? null, focus: focus.slice(0, MAX_FOCUS),
   }
 }
@@ -390,6 +439,10 @@ export function summaryOf(s: Session): SessionSummary {
     score: scores.length ? Math.round((scores.reduce((n, x) => n + x.score, 0) / scores.length) * 10) / 10 : null,
     ...(s.mode ? { mode: s.mode } : {}),
     ...(s.jobTitle ? { jobTitle: s.jobTitle } : {}),
+    status: statusOf(s),
+    createdAt: s.createdAt ?? s.startedAt,
+    minutes: s.minutes,
+    duration: durationMin(s, Date.now()),
   }
 }
 
@@ -405,24 +458,12 @@ export function progressOf(list: SessionSummary[]): { kind: InterviewKind; score
   return out
 }
 
-/** Keep only well-formed sessions from storage, newest first. */
+/** Keep only well-formed sessions (from the old one-list storage, or a row's JSON). */
 export function normalizeSessions(v: unknown): Session[] {
   if (!Array.isArray(v)) return []
   return v.filter((s): s is Session =>
-    Boolean(s) && typeof s === 'object' && typeof (s as Session).id === 'string' && (s as Session).kind in KINDS && Array.isArray((s as Session).messages),
-  ).slice(0, MAX_SESSIONS)
-}
-
-/** Where the clock should start from when the candidate joins now. */
-export function clockOnJoin(s: Session, now: Date): string {
-  if (!s.messages.some((m) => m.role === 'candidate')) return now.toISOString()
-  const last = s.messages[s.messages.length - 1]
-  const lastAt = new Date(last.at).getTime()
-  const away = now.getTime() - lastAt
-  // A short drop (a refresh, a lost connection) keeps running; a real break doesn't count.
-  if (!Number.isFinite(lastAt) || away < 2 * 60_000) return s.startedAt
-  const used = Math.max(0, lastAt - new Date(s.startedAt).getTime())
-  return new Date(now.getTime() - used).toISOString()
+    Boolean(s) && typeof s === 'object' && typeof (s as Session).id === 'string' && Object.hasOwn(KINDS, (s as Session).kind) && Array.isArray((s as Session).messages),
+  )
 }
 
 /** The candidate's message: what they said, their code, and what it printed. */
@@ -560,7 +601,7 @@ function transcript(s: Session): string {
     .join('\n\n')
 }
 
-export function interviewerPrompt(s: Session, now: Date): string {
+export function interviewerPrompt(s: Session, now: Date, closing = false): string {
   const elapsed = elapsedMinutes(s, now)
   return userPrompt(
     [
@@ -577,7 +618,7 @@ export function interviewerPrompt(s: Session, now: Date): string {
       ])],
       ['transcript', transcript(s), { untrusted: 'candidate lines' }],
     ],
-    s.messages.length ? 'Write the interviewer’s next turn, in the format.' : 'Open the interview: greet the candidate and give the first problem or question, in the format.',
+    closing ? CLOSING_TASK : s.messages.length ? 'Write the interviewer’s next turn, in the format.' : 'Open the interview: greet the candidate and give the first problem or question, in the format.',
   )
 }
 
@@ -585,7 +626,10 @@ export function interviewerPrompt(s: Session, now: Date): string {
  * The follow-up for a live conversation that already has the transcript:
  * the clock and the candidate's newest message only.
  */
-export function nextTurnPrompt(s: Session, now: Date): string {
+/** Said to the interviewer when the time is up: this turn closes the interview, whatever it was doing. */
+export const CLOSING_TASK = 'The planned time is up. Write the closing turn now: briefly acknowledge the last answer, thank the candidate, say what happens next in one sentence, tag it <stage>wrap</stage> and end with <done>true</done>. Do not ask another question.'
+
+export function nextTurnPrompt(s: Session, now: Date, closing = false): string {
   const elapsed = elapsedMinutes(s, now)
   const last = s.messages[s.messages.length - 1]
   const said = !last || last.role !== 'candidate' ? '(no answer)' : last.hint ? '(asks for a hint)' : fence(last.text, MAX_REPLY)
@@ -594,7 +638,7 @@ export function nextTurnPrompt(s: Session, now: Date): string {
       ['clock', kv([['time used', `${elapsed} minutes`], ['time left', `${Math.max(0, s.minutes - elapsed)} minutes`], ['current stage', stageOf(s)]])],
       ['candidate', said, { untrusted: 'true' }],
     ],
-    'Write the interviewer’s next turn, in the format.',
+    closing ? CLOSING_TASK : 'Write the interviewer’s next turn, in the format.',
   )
 }
 

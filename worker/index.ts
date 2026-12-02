@@ -17,6 +17,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { closeAll, reapIdle } from '@/lib/apply/browser'
+import { startRemote } from '@/lib/apply/remote'
+import { REMOTE_KV } from '@/lib/apply/remote-input'
 import { recoverInterrupted } from '@/lib/apply/sessions'
 import { HANDLERS } from '@/lib/tasks/handlers'
 import { runAs, runAsSystem } from '@/lib/server/tenant'
@@ -24,7 +26,12 @@ import { claim, complete, fail, kvSetSystem as kvSet, prune, reclaimStuck, reque
 import type { Lane, Task } from '@/lib/tasks/queue'
 
 const WORKER_ID = `worker-${process.pid}`
-const LANES: Record<Lane, number> = { browser: 1, llm: 1, default: 3 }
+/**
+ * Browser tasks run one at a time by default (one person's machine). A hosted
+ * server sets AUTO_APPLY_BROWSER_LANES so customers don't queue behind each other.
+ */
+const browserLanes = Math.max(1, Math.min(8, Number(process.env.AUTO_APPLY_BROWSER_LANES) || 1))
+const LANES: Record<Lane, number> = { browser: browserLanes, llm: Math.max(1, Math.min(8, Number(process.env.AUTO_APPLY_LLM_LANES) || 1)), default: 3 }
 const running: Record<Lane, number> = { browser: 0, llm: 0, default: 0 }
 let stopping = false
 let lastTask: { id: number; type: string; at: string } | null = null
@@ -116,10 +123,21 @@ async function main(): Promise<void> {
   if (stuck) log(`recovered ${stuck} application(s) left mid-fill or mid-submit`)
   await heartbeat()
   const hb = setInterval(() => void heartbeat(), 5_000)
+  // The live browser view (127.0.0.1 only, token-protected).
+  const remote = startRemote(async (where) => {
+    await kvSet(REMOTE_KV, where).catch((e) => log('live view not published:', (e as Error).message))
+    log(`live view on 127.0.0.1:${where.port}`)
+  })
   const maint = setInterval(() => {
     void reclaimStuck().catch(() => {})
     void recoverInterrupted().catch(() => {})
     void reapIdle().catch(() => {})
+    // Mock interviews: expire the ones nobody came back to, abandon set-ups never started.
+    void runAsSystem(async () => {
+      const { sweepInterviews } = await import('@/lib/interviews/store')
+      const n = await sweepInterviews()
+      if (n) log(`interviews: ${n} expired or abandoned`)
+    }).catch(() => {})
     void prune().catch(() => {})
   }, 60_000)
 
@@ -129,6 +147,7 @@ async function main(): Promise<void> {
     log(`${sig}: shutting down`)
     clearInterval(hb)
     clearInterval(maint)
+    remote.close()
     await closeAll().catch(() => {})
     await kvSet('worker.heartbeat', { pid: process.pid, id: WORKER_ID, stopped: true }).catch(() => {})
     process.exit(0)

@@ -28,6 +28,7 @@ import { close as closeCli, streamTurn } from './cli-session'
 import { LlmError } from './errors'
 import type { LlmRequest } from './errors'
 import { MODELS, routeFor } from './models'
+import { fakeAi, fakeDebrief, fakeInterviewTurn } from './fake'
 import { AI_BUSY, customerMessage, isAdmin } from './public'
 
 export { LlmError }
@@ -263,6 +264,10 @@ export async function generateJson<T>(
   validate: (raw: unknown) => T,
   opts: { allowCache?: boolean; ai?: AiConfig } = {},
 ): Promise<LlmResult<T>> {
+  if (fakeAi() && req.purpose === 'interview.feedback') {
+    const areas = ((req.schema as { properties?: { scores?: { items?: { properties?: { area?: { enum?: string[] } } } } } }).properties?.scores?.items?.properties?.area?.enum) ?? []
+    return { kind: 'data', data: validate(fakeDebrief(areas)), callId: 0, cached: false }
+  }
   if (isAdmin()) return generateJsonDetailed(req, validate, opts)
   let r: LlmResult<T>
   try {
@@ -353,6 +358,7 @@ export interface StreamRequest extends LlmRequest {
  * generateJson. Yields text deltas; returns the whole text.
  */
 export async function* streamText(req: StreamRequest): AsyncGenerator<string, string> {
+  if (fakeAi() && req.purpose === 'interview.turn') return yield* fakeInterviewTurn([req.prompt, req.live?.next ?? ''].join(' '))
   const ai = settingsStore.loadServer().ai
   const hash = inputHash(req)
   const started = Date.now()

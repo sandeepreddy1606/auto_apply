@@ -1,10 +1,16 @@
 /**
  * One interviewer turn, streamed as newline-delimited JSON:
- *   {"say": "A sentence."}            as soon as each spoken sentence is ready
- *   {"session": {...}}                the saved session, last
- *   {"error": "...", "status": 503}   if the turn failed (nothing was saved)
- * Body: { opening: true } for the first turn, otherwise the answer
- * { text, hint, code, run, voice }.
+ *   {"say": "A sentence."}                      as soon as each spoken sentence is ready
+ *   {"session": {...}}                          the saved session (with serverNow), last
+ *   {"error": "...", "status": 503, "code": …}  if the turn failed (nothing was saved)
+ *
+ * Body: { opening: true, tab } for the first turn, otherwise the answer
+ * { text, hint, code, run, voice, final?, tab, turnId }. `turnId` makes a retry
+ * safe: the same id returns the saved reply. `final` means the room's time ran
+ * out: whatever was said is the last answer and the interviewer closes.
+ *
+ * If the browser goes away mid-reply, the stream is cancelled and the AI
+ * generation stops with it.
  */
 import { cleanVoice } from '@/lib/interviews'
 import { streamTurn } from '@/lib/interviews/store'
@@ -17,12 +23,16 @@ type Ctx = { params: Promise<{ id: string }> }
 export const POST = handler(async (req: Request, ctx: Ctx) => {
   const id = (await ctx.params).id
   const b = await readJson(req)
-  const answer = b.opening === true ? null : { text: asString(b.text), hint: b.hint === true, code: asString(b.code), run: asString(b.run), voice: cleanVoice(b.voice) }
-  const gen = streamTurn(id, answer)
+  const meta = { tab: asString(b.tab).slice(0, 64), turnId: asString(b.turnId).slice(0, 64) }
+  const answer = b.opening === true
+    ? null
+    : { text: asString(b.text), hint: b.hint === true, code: asString(b.code), run: asString(b.run), voice: cleanVoice(b.voice), final: b.final === true }
+  const gen = streamTurn(id, answer, meta)
   // Fail fast (before streaming starts) on bad input, so the client gets a normal error.
   const first = await gen.next()
   const enc = new TextEncoder()
   const line = (o: unknown) => enc.encode(`${JSON.stringify(o)}\n`)
+  const stamp = <T extends object>(s: T) => ({ ...s, serverNow: new Date().toISOString() })
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
@@ -31,15 +41,21 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
           controller.enqueue(line(r.value))
           r = await gen.next()
         }
-        controller.enqueue(line({ session: r.value }))
+        controller.enqueue(line({ session: stamp(r.value) }))
       } catch (e) {
         const status = e instanceof HttpError ? e.status : 500
-        controller.enqueue(line({ error: (e as Error).message || 'The interviewer couldn’t answer.', status }))
+        const code = e instanceof HttpError ? e.code : undefined
+        controller.enqueue(line({ error: (e as Error).message || 'The interviewer couldn’t answer.', status, ...(code ? { code } : {}) }))
       } finally {
-        controller.close()
+        try {
+          controller.close()
+        } catch {
+          /* the client went away */
+        }
       }
     },
     cancel() {
+      // The browser left: stop the generator, which stops the AI generation.
       void gen.return(undefined as never)
     },
   })

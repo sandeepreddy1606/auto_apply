@@ -273,7 +273,7 @@ async function fillStep(
     try {
       a.filled = await fillField(page, f, a.value, delay)
       if (!a.filled && (f.kind === 'radio' || f.kind === 'checkbox' || f.kind === 'combobox')) {
-        a.note = 'Couldn’t pick that option on the page. Choose it here or in the browser window'
+        a.note = 'Couldn’t pick that option on the page. Choose it here or in the live page'
         a.needs_you = f.required
       }
       if (a.filled && (f.kind === 'text' || f.kind === 'textarea')) {
@@ -320,14 +320,11 @@ function blockedMessage(base: string, sessionId: number): string {
       `The page tried to open ${hosts.slice(0, 3).join(', ')}, which isn’t on the allowed list. If that’s the real application site, add it in Settings → Apply automation → Extra domains.`,
     )
   }
-  if (settingsStore.load().apply_automation.headless) {
-    parts.push('The browser is running hidden: turn that off in Settings → Apply automation so you can see the window.')
-  }
   return parts.join(' ')
 }
 
 export const NO_BUTTON_WARNING =
-  'Couldn’t find a Next or Submit button on this page. Finish it in the browser window, then press “I submitted it myself”.'
+  'Couldn’t find a Next or Submit button on this page. Finish it in the live page, then press “I submitted it myself”.'
 
 /** After a page is filled: move on, or record why the flow stops here. */
 async function advance(adapter: AtsAdapter, page: Page, plan: FillPlan): Promise<StepResult> {
@@ -386,7 +383,7 @@ export async function runFill(sessionId: number): Promise<void> {
   await bumpUses(plan.fields.filter((f) => plan.answers[f.id]?.source === 'answer_bank').map((f) => normQuestion(f.label)))
 }
 
-/** Stop on a page you must deal with in the browser window first. */
+/** Stop on a page you must deal with yourself first (in the live page or the browser window). */
 async function stopBlocked(sessionId: number, page: Page, plan: FillPlan, step: number, message: string): Promise<void> {
   plan.step = step
   await screenshot(sessionId, page, 'blocked', step)
@@ -415,14 +412,14 @@ async function walkSteps(
   for (; step < MAX_STEPS; step++) {
     if (await cancelled(sessionId)) return 'cancelled'
     if (await loginRequired(page)) {
-      await stopBlocked(sessionId, page, plan, step, 'This site needs you to sign in or create an account. Do that in the automation browser window (“Show browser window”), then press “Continue filling”.')
+      await stopBlocked(sessionId, page, plan, step, 'This site needs you to sign in or create an account. Do that in the live page below, then press “Continue filling”.')
       return 'blocked'
     }
     let fields = await extractFields(page, step)
     // Pages drawn by script can still be empty a moment after loading.
     if (!fields.length && (await waitForForm(page, 8_000))) fields = await extractFields(page, step)
     if (!fields.length && blockIfEmpty && step === from) {
-      await stopBlocked(sessionId, page, plan, step, 'No application form found on this page. Open it in the automation browser window (click the site’s “Apply”), then press “Continue filling”.')
+      await stopBlocked(sessionId, page, plan, step, 'No application form found on this page. Click the site’s “Apply” in the live page below, then press “Continue filling”.')
       return 'blocked'
     }
     const stepFields = fields.map((f) => ({ ...f, step }))
@@ -441,18 +438,19 @@ async function walkSteps(
     if ((await advance(adapter, page, plan)) !== 'next') break
   }
   if (step >= MAX_STEPS && !plan.final_step_reached) {
-    plan.warnings.push(`The form has more than ${MAX_STEPS} pages. Finish the rest in the browser window, then press “I submitted it myself”.`)
+    plan.warnings.push(`The form has more than ${MAX_STEPS} pages. Finish the rest in the live page, then press “I submitted it myself”.`)
   }
   return 'done'
 }
 
-const ROBOT_WARNING = 'This form has an “I’m not a robot” check. Tick it in the browser window before you press Submit.'
-const CAPTCHA_WARNING = 'A CAPTCHA is showing. Solve it in the browser window before submitting.'
+const ROBOT_WARNING = 'This form has an “I’m not a robot” check. Tick it in the live page before you press Submit.'
+const CAPTCHA_WARNING = 'A CAPTCHA is showing. Solve it in the live page before submitting.'
 
 /** After the last page that could be filled: warnings, then reviewing or needs-you. */
 async function finishFill(sessionId: number, page: Page, plan: FillPlan, event = true): Promise<void> {
   if (await cancelled(sessionId)) return
-  plan.warnings = plan.warnings.filter((w) => w !== CAPTCHA_WARNING && w !== ROBOT_WARNING)
+  // (Also older wordings of the same two warnings.)
+  plan.warnings = plan.warnings.filter((w) => w !== CAPTCHA_WARNING && w !== ROBOT_WARNING && !/A CAPTCHA is showing|“I’m not a robot” check/.test(w))
   if (await captchaVisible(page)) plan.warnings.push(CAPTCHA_WARNING)
   else if (plan.final_step_reached && (await robotCheckOnForm(page))) plan.warnings.push(ROBOT_WARNING)
   pruneAnswers(plan)
@@ -542,7 +540,7 @@ export async function runSubmit(sessionId: number): Promise<void> {
   await page.waitForTimeout(2500)
   if (await captchaVisible(page)) {
     await screenshot(sessionId, page, 'captcha', s.fill_plan.step)
-    await setStatus(sessionId, 'unconfirmed', { error: 'A CAPTCHA appeared after submit. Solve it in the browser window, then tell us whether it went through.' })
+    await setStatus(sessionId, 'unconfirmed', { error: 'A CAPTCHA appeared after submit. Solve it in the live page, then tell us whether it went through.' })
     return
   }
   const ok = await adapter.confirmed(page)
@@ -557,7 +555,7 @@ export async function runSubmit(sessionId: number): Promise<void> {
       .catch(() => [])
     const msg = errors.map((t) => t.trim()).filter(Boolean).slice(0, 3).join(' · ')
     await setStatus(sessionId, 'unconfirmed', {
-      error: msg ? `The form reported: ${msg}` : 'No confirmation page was detected. Check the browser window: did it go through?',
+      error: msg ? `The form reported: ${msg}` : 'No confirmation page was detected. Check the live page: did it go through?',
     })
   }
 }

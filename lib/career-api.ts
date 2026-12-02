@@ -58,6 +58,8 @@ export interface ApplyDetail {
   /** "Use this resume" check for each version (by id). */
   lock_gates?: Record<number, Gate>
   reuse: { id: number; job_title: string; company_name: string; similarity: number }[]
+  /** Hidden: the browser has no window here (server or hidden mode), so the live view is the way in. */
+  browser?: { hidden: boolean; hosted: boolean }
 }
 
 export type TrackerRow = Omit<ApplySession, 'fill_plan' | 'jd_snapshot'> & {

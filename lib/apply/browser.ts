@@ -12,7 +12,7 @@ import type { BrowserContext, Page } from 'playwright'
 import { browserKind, profileDir } from '@/lib/apply/browser-choice'
 import type { BrowserKind } from '@/lib/apply/browser-choice'
 import * as settingsStore from '@/lib/server/settings'
-import { currentUserId } from '@/lib/server/tenant'
+import { currentUserId, isMultiUser } from '@/lib/server/tenant'
 
 const G = Symbol.for('autoapply.browser')
 /** One user's live browser. */
@@ -31,12 +31,14 @@ type State = {
   timeouts: Map<number, number>
   /** Hosts a session's page tried to open but the allowlist refused. */
   blocked: Map<number, Set<string>>
+  /** Windows a session's page opened (e.g. "Sign in with Google"), newest last. */
+  popups: Map<number, Page[]>
 }
 type GlobalWith = typeof globalThis & { [G]?: State }
 
 function state(): State {
   const g = globalThis as GlobalWith
-  if (!g[G]) g[G] = { browsers: new Map(), pages: new Map(), lastUsed: new Map(), timeouts: new Map(), blocked: new Map() }
+  if (!g[G]) g[G] = { browsers: new Map(), pages: new Map(), lastUsed: new Map(), timeouts: new Map(), blocked: new Map(), popups: new Map() }
   return g[G]!
 }
 
@@ -94,7 +96,8 @@ export function isAllowedHost(host: string, jobHost: string, extra: string[]): b
 /** The automation browser. `headless` overrides Settings for one use. */
 export async function getContext(opts: { headless?: boolean } = {}): Promise<BrowserContext> {
   const st = mine()
-  const headless = opts.headless ?? settingsStore.load().apply_automation.headless
+  // A hosted server has no screen: always hidden (customers use the live view in the app).
+  const headless = isMultiUser() ? true : opts.headless ?? settingsStore.load().apply_automation.headless
   const kind = browserKind()
   if (st.ctx && st.headless === headless && st.kind === kind) return st.ctx
   if (st.ctx) await closeContext(st)
@@ -178,6 +181,34 @@ function track(sessionId: number, page: Page): void {
   page.on('close', () => {
     if (state().pages.get(sessionId) === page) state().pages.delete(sessionId)
   })
+  page.on('popup', (pop) => {
+    const st = state()
+    const list = (st.popups.get(sessionId) ?? []).filter((x) => !x.isClosed())
+    list.push(pop)
+    st.popups.set(sessionId, list.slice(-3))
+    pop.on('close', () => st.popups.set(sessionId, (st.popups.get(sessionId) ?? []).filter((x) => x !== pop)))
+  })
+}
+
+/**
+ * What the live view shows for a session: an open sign-in popup if there is
+ * one (that's where you need to act), else the application page.
+ */
+export function activePage(sessionId: number): Page | null {
+  const st = state()
+  const pop = (st.popups.get(sessionId) ?? []).filter((x) => !x.isClosed()).at(-1)
+  if (pop) return pop
+  const p = st.pages.get(sessionId)
+  if (p && !p.isClosed()) {
+    st.lastUsed.set(sessionId, Date.now())
+    return p
+  }
+  return null
+}
+
+/** Whether the automation browser is hidden for the current user (so only the live view shows it). */
+export function runsHidden(): boolean {
+  return isMultiUser() || settingsStore.load().apply_automation.headless
 }
 
 export async function newPageFor(sessionId: number, jobUrl: string): Promise<Page> {
@@ -211,6 +242,8 @@ export function blockedHosts(sessionId: number): string[] {
 export async function closePage(sessionId: number): Promise<void> {
   const p = state().pages.get(sessionId)
   state().pages.delete(sessionId)
+  for (const pop of state().popups.get(sessionId) ?? []) if (!pop.isClosed()) await pop.close().catch(() => {})
+  state().popups.delete(sessionId)
   if (p && !p.isClosed()) await p.close().catch(() => {})
 }
 

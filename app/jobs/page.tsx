@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import BatchApply from '@/components/career/BatchApply'
 import JobDetailView from '@/components/career/JobDetailView'
 import JobFilters, { EMPTY_FILTERS, activeCount, filterParams, filtersFromQuery } from '@/components/career/JobFilters'
 import RolesNudge from '@/components/career/RolesNudge'
@@ -209,6 +210,8 @@ export default function JobsPage() {
       </div>
 
       <JobFilters filters={filters} onChange={setFilters} facets={facets} total={data?.total ?? null} />
+
+      {view === 'shortlisted' && data && <BatchApply jobs={data.items} />}
 
       {err && <div className="err-box">{err}</div>}
 

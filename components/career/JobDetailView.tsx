@@ -185,7 +185,7 @@ export default function JobDetailView({ id, onChanged }: { id: number; onChanged
         ) : (
           <button className="btn sm" onClick={() => setState('seen')}>Restore</button>
         )}
-        <button className="btn sm" onClick={() => navigate(`/interviews?job=${job.id}`)} title="A mock interview built from this job description and your resume">
+        <button className="btn sm" onClick={() => navigate(`/interviews/new?job=${job.id}`)} title="A mock interview built from this job description and your resume">
           Practise an interview
         </button>
         <a className="btn sm" href={job.url} target="_blank" rel="noreferrer">Original ↗</a>

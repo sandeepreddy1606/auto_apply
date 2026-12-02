@@ -4,7 +4,9 @@ import { getJob } from '@/lib/jobs/store'
 import { listVersionsForSession, lockedVersions } from '@/lib/resume/store'
 import { similarity } from '@/lib/resume/tailor'
 import { analyzeJd } from '@/lib/jobs/analyze'
+import { runsHidden } from '@/lib/apply/browser'
 import { HttpError, handler, intParam, json } from '@/lib/server/http'
+import { isMultiUser } from '@/lib/server/tenant'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,5 +49,6 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ sid: s
     artifacts: await listArtifacts(sid),
     gates: await gatesFor(sid),
     reuse,
+    browser: { hidden: runsHidden(), hosted: isMultiUser() },
   })
 })

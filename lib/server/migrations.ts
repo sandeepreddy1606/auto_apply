@@ -406,6 +406,37 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       }
     },
   },
+  {
+    id: 13,
+    name: 'interviews: one row per mock interview, with status, times and score',
+    async up({ d }) {
+      // The columns are what the history list filters and sorts on; the whole
+      // session (transcript, debrief, settings) is the JSON in `data`. Rows are
+      // imported from the old per-user kv list the first time each user's
+      // interviews are read (lib/interviews/store.ts).
+      await d.run(`CREATE TABLE IF NOT EXISTS interview_sessions (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        mode TEXT,
+        status TEXT NOT NULL,
+        end_reason TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        deadline_at TEXT,
+        ended_at TEXT,
+        last_seen_at TEXT,
+        score REAL,
+        verdict TEXT,
+        job_title TEXT,
+        data TEXT NOT NULL
+      )`)
+      await d.run('CREATE INDEX IF NOT EXISTS idx_interviews_user_created ON interview_sessions(user_id, created_at)')
+      await d.run('CREATE INDEX IF NOT EXISTS idx_interviews_user_status ON interview_sessions(user_id, status)')
+      await d.run('CREATE INDEX IF NOT EXISTS idx_interviews_user_kind ON interview_sessions(user_id, kind)')
+    },
+  },
 ]
 
 /** Tables whose rows belong to one user. */

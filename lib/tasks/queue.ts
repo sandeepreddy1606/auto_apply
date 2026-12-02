@@ -33,7 +33,7 @@ export const LOCK_TIMEOUT_MS = 10 * 60_000
 
 export function laneFor(type: string): Lane {
   if (type.startsWith('apply.') || type.startsWith('browser.')) return 'browser'
-  if (type.startsWith('llm.') || type === 'resume.tailor') return 'llm'
+  if (type.startsWith('llm.') || type === 'resume.tailor' || type === 'interview.debrief') return 'llm'
   return 'default'
 }
 

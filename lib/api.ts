@@ -49,15 +49,29 @@ export interface SignedIn {
 
 export const UNAUTHORIZED_EVENT = 'aa-unauthorized'
 
+/** An API error: the message to show, plus the status and a reason code when the server gave one. */
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    if (code) this.code = code
+  }
+}
+
 async function errorFrom(res: Response): Promise<Error> {
   let detail = `HTTP ${res.status}`
+  let code: string | undefined
   try {
-    const data = (await res.json()) as { detail?: string }
+    const data = (await res.json()) as { detail?: string; code?: string }
     detail = data.detail || JSON.stringify(data)
+    code = data.code
   } catch {
     /* keep default */
   }
-  return new Error(detail)
+  return new ApiError(detail, res.status, code)
 }
 
 /** Tell the app the session ended (expired, or signed out from another device). */

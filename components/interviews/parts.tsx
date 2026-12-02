@@ -1,6 +1,6 @@
 import { BriefcaseIcon, ChatIcon, CodeIcon, DocIcon, LayersIcon, SparkIcon } from '@/components/Icons'
-import { splitCode, VERDICTS } from '@/lib/interviews'
-import type { InterviewKind, Verdict } from '@/lib/interviews'
+import { KINDS, splitCode, STATUS_LABEL, VERDICTS } from '@/lib/interviews'
+import type { InterviewKind, SessionStatus, Verdict } from '@/lib/interviews'
 
 export const KIND_ICON: Record<InterviewKind, typeof CodeIcon> = {
   coding: CodeIcon,
@@ -53,3 +53,25 @@ export const fmtClock = (ms: number) => {
 
 export const fmtDate = (iso: string) =>
   new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+
+/** A round to pick: icon, name, what it tests, typical length. Used on the dashboard and on View all. */
+export function KindCard({ kind, onClick, disabled }: { kind: InterviewKind; onClick: () => void; disabled?: boolean }) {
+  const Icon = KIND_ICON[kind]
+  const k = KINDS[kind]
+  return (
+    <button className={`iv-kind ${kind}`} onClick={onClick} disabled={disabled}>
+      <span className="ik-icon"><Icon /></span>
+      <b>{k.label}</b>
+      <span className="ik-blurb">{k.blurb}</span>
+      <span className="ik-areas">{`${k.areas.slice(0, 3).join(' · ')} · ${k.minutes} min`}</span>
+    </button>
+  )
+}
+
+const STATUS_TONE: Record<SessionStatus, string> = {
+  ready: 'idle', live: 'live', ended: 'wait', scoring: 'wait', completed: 'good', failed: 'bad', expired: 'bad', abandoned: 'idle',
+}
+
+export const StatusBadge = ({ status }: { status: SessionStatus }) => (
+  <span className={`iv-status ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>
+)

@@ -9,19 +9,22 @@ import { NextResponse } from 'next/server'
 
 export class HttpError extends Error {
   status: number
+  /** A machine-readable reason the client can act on (e.g. "time_up"), besides the message. */
+  code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.name = 'HttpError'
     this.status = status
+    if (code) this.code = code
   }
 }
 
 export const json = <T>(data: T, status = 200): NextResponse =>
   NextResponse.json(data, { status })
 
-export const detail = (message: string, status: number): NextResponse =>
-  NextResponse.json({ detail: message }, { status })
+export const detail = (message: string, status: number, code?: string): NextResponse =>
+  NextResponse.json(code ? { detail: message, code } : { detail: message }, { status })
 
 /**
  * Wrap a handler so thrown errors become the JSON error shape instead of an
@@ -45,7 +48,7 @@ export function handler<A extends unknown[]>(
       }
       return await fn(...args)
     } catch (e) {
-      if (e instanceof HttpError) return detail(e.message, e.status)
+      if (e instanceof HttpError) return detail(e.message, e.status, e.code)
       if ((e as Error)?.name === 'NoUserError') return detail('Please sign in.', 401)
       console.error('[autoapply.api] unhandled error:', e)
       const message = e instanceof Error ? e.message : 'Internal server error'

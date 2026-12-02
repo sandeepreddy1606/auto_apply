@@ -92,14 +92,16 @@ export async function* streamAnthropicText(req: LlmRequest, route: Route, timeou
   // Plain text out: drop the JSON instructions buildParams adds for unstructured calls.
   params.system = [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }]
   let text = ''
+  const stream = c.messages.stream(params, { timeout: timeoutMs })
+  let finished = false
   try {
-    const stream = c.messages.stream(params, { timeout: timeoutMs })
     for await (const ev of stream) {
       if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
         text += ev.delta.text
         yield ev.delta.text
       }
     }
+    finished = true
     const msg = await stream.finalMessage()
     if (msg.stop_reason === 'refusal') throw new LlmError('failed', 'Claude declined this request.')
     const usage: Usage = {
@@ -111,6 +113,9 @@ export async function* streamAnthropicText(req: LlmRequest, route: Route, timeou
     return { text, model: msg.model, usage, costUsd: costUsd(route.tier, usage) }
   } catch (e) {
     throw toLlmError(e)
+  } finally {
+    // The caller stopped reading (the browser left): stop the generation too.
+    if (!finished) stream.abort()
   }
 }
 

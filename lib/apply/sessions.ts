@@ -56,12 +56,13 @@ export async function getSession(id: number): Promise<ApplySession | null> {
 
 /** Valid status moves; anything else is refused so the state machine stays honest. */
 const TRANSITIONS: Record<SessionStatus, SessionStatus[]> = {
-  created: ['resume_drafting', 'resume_ready', 'cancelled'],
+  // "failed" from created / resume_ready: a batch application couldn't prepare a resume or start the fill.
+  created: ['resume_drafting', 'resume_ready', 'cancelled', 'failed'],
   resume_drafting: ['resume_drafting', 'resume_ready', 'cancelled', 'failed'],
-  resume_ready: ['resume_drafting', 'resume_ready', 'filling', 'cancelled', 'submitted'],
+  resume_ready: ['resume_drafting', 'resume_ready', 'filling', 'cancelled', 'submitted', 'failed'],
   filling: ['reviewing', 'needs_input', 'blocked', 'failed', 'cancelled', 'filling'],
   // Changing the resume after a fill goes back to resume_ready; "I submitted it
-  // myself" (in the browser window) goes straight to submitted.
+  // myself" (in the browser) goes straight to submitted.
   needs_input: ['reviewing', 'needs_input', 'filling', 'cancelled', 'resume_drafting', 'resume_ready', 'failed', 'submitted'],
   reviewing: ['reviewing', 'needs_input', 'submitting', 'filling', 'cancelled', 'resume_drafting', 'resume_ready', 'failed', 'submitted'],
   blocked: ['filling', 'reviewing', 'needs_input', 'cancelled', 'failed', 'resume_drafting', 'resume_ready', 'submitted'],

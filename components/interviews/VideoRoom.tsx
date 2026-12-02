@@ -1,143 +1,126 @@
 'use client'
 
 /**
- * The face-to-face interview, from the device check to the debrief.
+ * Step 3 of 3, face to face: the interviewer speaks (streamed: the first
+ * sentence plays while the rest is written), you answer out loud; a pause,
+ * Done or Space hands the turn back; Skip (or Space) stops the interviewer
+ * mid-sentence. The stage bar shows where you are. A board shows what the
+ * interviewer puts on screen, an editor opens when it's time to code (Python
+ * and JavaScript run in the browser), and the transcript is a click away.
  *
- * Before joining: a checklist like a real call (microphone with a live level,
- * speech to text, speaker test, camera, connection) while the interviewer's
- * opening is prepared in the background, so Join starts it straight away.
- *
- * In the call: the interviewer speaks (streamed: the first sentence plays while
- * the rest is written), you answer out loud; a pause, Done or Space hands the
- * turn back. The stage bar shows where you are in the round. With headphones
- * you can interrupt by speaking. A board shows what the interviewer puts on
- * screen, an editor opens when it's time to code (Python and JavaScript run in
- * the browser), and the transcript is a click away. A failed answer is kept
- * and can be sent again. Your camera never leaves the browser.
+ * The server owns the clock: the countdown uses its time, and when it runs
+ * out whatever you've said goes as your last answer and the interviewer
+ * closes. Every turn can be cancelled (leaving, ending) and has an id, so
+ * sending a failed answer again never answers twice. The device check happens
+ * before this screen (Readiness.tsx). Your camera never leaves the browser.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Dispatch, SetStateAction } from 'react'
 
 import CodeEditor, { LANGS } from '@/components/interviews/CodeEditor'
 import type { Lang, LastRun } from '@/components/interviews/CodeEditor'
+import { MicBars, PAUSES, prefs } from '@/components/interviews/checks'
+import type { PauseKey } from '@/components/interviews/checks'
+import { live, newTurnId, tabId, takeOpening } from '@/components/interviews/live'
+import type { LiveSession, Opener } from '@/components/interviews/live'
 import { fmtClock, MessageText } from '@/components/interviews/parts'
-import { streamTurn } from '@/components/interviews/turnClient'
+import { streamTurn, TurnError } from '@/components/interviews/turnClient'
 import type { TurnBody } from '@/components/interviews/turnClient'
 import { useMic, useMicLevel, useOnline } from '@/components/interviews/useDevices'
 import { useVoiceIn, useVoiceOut } from '@/components/interviews/useSpeech'
-import { AlertIcon, ArrowRightIcon, CheckIcon, CodeIcon, SendIcon } from '@/components/Icons'
+import { AlertIcon, CodeIcon, SendIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
-import { request } from '@/lib/api'
-import { INTERVIEWER_NAMES, KINDS, LEVELS, STAGES, STYLES, stageOf } from '@/lib/interviews'
-import type { Session, VoiceStats } from '@/lib/interviews'
+import { cannotPause, INTERVIEWER_NAMES, KINDS, MAX_PAUSE_MS, MAX_PAUSES, STAGES, stageOf, timeLeftMs } from '@/lib/interviews'
+import type { ApiError } from '@/lib/api'
+import type { VoiceStats } from '@/lib/interviews'
 
 type Phase = 'speaking' | 'listening' | 'thinking' | 'idle'
-
-/** How long a pause hands the turn back (not while the editor is open). */
-const PAUSES = { short: 1800, normal: 2600, long: 3800 } as const
-type PauseKey = keyof typeof PAUSES
 
 /** What a real interviewer says while gathering their thoughts. */
 const ACKS = ['Okay.', 'Got it.', 'Mm-hm.', 'Right.', 'I see.', 'Okay, thanks.']
 /** Say an acknowledgement if the first sentence hasn't arrived by then. */
 const ACK_AFTER_MS = 700
-/** Words heard while the interviewer talks that count as interrupting (headphones only). */
-const BARGE_WORDS = 3
 
-const DEBRIEF_STEPS = ['Reading the whole conversation', 'Scoring each skill', 'Reviewing your answers one by one', 'Picking what to practise next']
-
-const store = {
-  get(k: string): string {
-    try {
-      return window.localStorage.getItem(k) ?? ''
-    } catch {
-      return ''
-    }
-  },
-  set(k: string, v: string): void {
-    try {
-      if (v) window.localStorage.setItem(k, v)
-      else window.localStorage.removeItem(k)
-    } catch {
-      /* private mode: drafts are a convenience only */
-    }
-  },
-}
 const codeKey = (id: string) => `interview-code:${id}`
-const wordCount = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-type CheckState = 'ok' | 'warn' | 'bad' | 'wait'
-
-export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
-  s: Session
-  setS: Dispatch<SetStateAction<Session | null>>
-  /** Write the debrief; resolves true when it was written. */
-  onFeedback: () => Promise<boolean>
-  feedbackBusy: boolean
+export default function VideoRoom({ s, setS, offset, typedOnly, blocked: lostFullscreen, onEnd, onOtherTab }: {
+  s: LiveSession
+  setS: (s: LiveSession) => void
+  /** Server clock minus this computer's clock (ms). */
+  offset: number
+  /** The candidate chose to type their answers. */
+  typedOnly: boolean
+  /** The interview is paused (full screen was left): the mic stays off. */
+  blocked: boolean
+  /** The candidate pressed End: the page asks for the debrief. */
+  onEnd: () => void
+  /** Another tab took the interview. */
+  onOtherTab: () => void
 }) {
   const navigate = useNavigate()
   const out = useVoiceOut()
   const heard = useVoiceIn()
   const mic = useMic()
   const online = useOnline()
-  const [joined, setJoined] = useState(false)
+  /** Paused by you, or by leaving full screen: the mic stays off and nothing is sent. */
+  const paused = Boolean(s.pausedAt)
+  const blocked = lostFullscreen || paused
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [pauseBusy, setPauseBusy] = useState(false)
+  const [notice, setNotice] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
-  const [micOn, setMicOn] = useState(true)
-  const level = useMicLevel(mic.stream, micOn)
-  const [heardYou, setHeardYou] = useState(false)
+  const [micOn, setMicOn] = useState(!typedOnly)
+  const level = useMicLevel(typedOnly ? null : mic.stream, micOn)
   const [camOn, setCamOn] = useState(true)
   const [camError, setCamError] = useState<string | null>(null)
   const [pause, setPause] = useState<PauseKey>('normal')
-  const [phones, setPhones] = useState(false)
-  const [speaker, setSpeaker] = useState<'untested' | 'playing' | 'played'>('untested')
   const [typed, setTyped] = useState('')
   /** The interviewer's words as they stream in (captions). */
-  const [live, setLive] = useState('')
+  const [caption, setCaption] = useState('')
+  const [note, setNote] = useState('')
   const [now, setNow] = useState(() => Date.now())
   const [code, setCodeState] = useState('')
   const [lang, setLangState] = useState<Lang>('Python')
   const [lastRun, setLastRun] = useState<LastRun | null>(null)
   const [transcriptOpen, setTranscriptOpen] = useState(false)
-  /** An answer that didn't reach the interviewer, kept so it can be sent again. */
-  const [failed, setFailed] = useState<{ body: TurnBody; error: string; after?: () => void } | null>(null)
-  const [opening, setOpening] = useState<{ state: 'idle' | 'preparing' | 'ready' | 'failed'; error?: string }>({ state: 'idle' })
-  const [debriefStep, setDebriefStep] = useState(0)
+  /** An answer that didn't reach the interviewer, kept (with its id) so it can be sent again. */
+  const [failed, setFailed] = useState<{ body: TurnBody; turnId: string; error: string; after?: () => void } | null>(null)
   const sentCode = useRef('')
   const sentRun = useRef<LastRun | null>(null)
   const lastAck = useRef('')
   const listenedAt = useRef(0)
-  /** When the interviewer started the current speech, for barge-in. */
-  const speakingSince = useRef(0)
   /** The current reply was skipped or interrupted: don't speak the rest of it. */
   const cut = useRef(false)
   /** The turn being streamed, so an answer given after Skip waits for it. */
   const inflight = useRef<Promise<unknown> | null>(null)
+  const abort = useRef<AbortController | null>(null)
+  const closingSent = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const cam = useRef<MediaStream | null>(null)
-  // Live values for callbacks that outlive a render (a turn can take seconds).
   const micOnRef = useRef(micOn)
-  const phonesRef = useRef(phones)
+  const blockedRef = useRef(blocked)
   useEffect(() => {
     micOnRef.current = micOn
-    phonesRef.current = phones
-  }, [micOn, phones])
+    blockedRef.current = blocked
+  }, [micOn, blocked])
+  const name = INTERVIEWER_NAMES[s.style ?? 'balanced']
 
-  // Remembered per browser: pause length, headphones, language.
+  // Remembered per browser: pause length, language, the code draft.
   useEffect(() => {
-    const p = store.get('interview-pause') as PauseKey
+    const p = prefs.get('interview-pause') as PauseKey
     if (p in PAUSES) setPause(p)
-    setPhones(store.get('interview-phones') === '1')
-    const l = store.get('interview-lang') as Lang
+    const l = prefs.get('interview-lang') as Lang
     if ((LANGS as readonly string[]).includes(l)) setLangState(l)
-    setCodeState(store.get(codeKey(s.id)))
+    setCodeState(prefs.get(codeKey(s.id)))
   }, [s.id])
   const setCode = (v: string) => {
     setCodeState(v)
-    store.set(codeKey(s.id), v)
+    prefs.set(codeKey(s.id), v)
   }
   const setLang = (l: Lang) => {
     setLangState(l)
-    store.set('interview-lang', l)
+    prefs.set('interview-lang', l)
   }
 
   const interviewer = s.messages.filter((m) => m.role === 'interviewer')
@@ -150,19 +133,16 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
     if (cue === 'closed') setEditorOpen(false)
   }, [cue, interviewer.length])
 
+  // The clock runs on the server's time.
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
-  const elapsed = Math.max(0, now - new Date(s.startedAt).getTime())
-  const leftMs = s.minutes * 60000 - elapsed
-  const over = leftMs < 0
-  const soon = !over && leftMs <= 5 * 60000
-
-  // The mic check passes once we've actually heard something.
-  useEffect(() => {
-    if (level > 0.12) setHeardYou(true)
-  }, [level])
+  const serverNow = now + offset
+  const leftMs = timeLeftMs(s, serverNow)
+  const elapsed = Math.max(0, s.minutes * 60_000 - leftMs)
+  const timeUp = leftMs <= 0
+  const soon = !timeUp && leftMs <= 5 * 60_000
 
   // Camera: shown to you only, never sent anywhere.
   useEffect(() => {
@@ -195,60 +175,61 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
     return () => {
       cancelled = true
     }
-  }, [camOn, joined])
-  useEffect(() => () => cam.current?.getTracks().forEach((t) => t.stop()), [])
+  }, [camOn])
+
+  // Leaving the room stops everything: the reply being streamed, the voice, the mic, the camera.
+  useEffect(() => () => {
+    abort.current?.abort()
+    cam.current?.getTracks().forEach((t) => t.stop())
+  }, [])
 
   // Closing the tab mid-interview asks first.
   const answered = s.messages.some((m) => m.role === 'candidate')
   useEffect(() => {
-    if (!joined || s.done || !answered) return
+    if (!answered) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [joined, s.done, answered])
+  }, [answered])
 
   /** Hand the floor to the candidate: open the mic (if on) and start the answer clock. */
   const listen = useCallback(() => {
     setPhase('listening')
     listenedAt.current = Date.now()
-    if (micOnRef.current && heard.supported) heard.start()
+    if (micOnRef.current && !blockedRef.current && heard.supported) heard.start()
     // heard is a stable hook object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heard.supported])
 
-  /** While the interviewer talks: keep the mic open only with headphones (to interrupt), else close it. */
+  /** While the interviewer talks the mic is closed, so it never hears the interviewer's own voice. */
   const micWhileSpeaking = useCallback(() => {
-    speakingSince.current = Date.now()
-    if (phonesRef.current && micOnRef.current && heard.supported) heard.start()
-    else heard.stop()
+    heard.stop()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heard.supported])
+  }, [])
 
-  /** The interviewer finished talking: drop a murmur heard over them ("mm-hm"), keep a real start. */
+  /** The interviewer finished talking: your turn. */
   const afterSpeech = useCallback(() => {
     if (cut.current) return
-    if (phonesRef.current && wordCount(heard.peek()) < BARGE_WORDS) heard.take()
     listen()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listen])
 
-  /** Stop the interviewer mid-sentence (Skip, Space, or speaking over them) and listen. */
+  /** Stop the interviewer mid-sentence (Skip or Space) and listen. */
   const interrupt = useCallback(() => {
     cut.current = true
     out.stop()
     setPhase('listening')
     listenedAt.current = Date.now()
-    if (micOnRef.current && heard.supported) heard.start()
+    if (micOnRef.current && !blockedRef.current && heard.supported) heard.start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heard.supported])
 
-  /** Speak a whole line (joining, repeat), then listen. */
+  /** Speak a whole line (rejoining, repeat), then listen. */
   const sayAll = useCallback(
     async (text: string) => {
       cut.current = false
       micWhileSpeaking()
       setPhase('speaking')
-      setLive(text)
+      setCaption(text)
       await out.speak(text)
       afterSpeech()
     },
@@ -256,19 +237,60 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
     [micWhileSpeaking, afterSpeech],
   )
 
+  /** The reply arrived: show it, and hand over to the page when the interview is over. */
+  const settle = useCallback(
+    async (next: LiveSession) => {
+      if (next.status === 'live') {
+        setS(next)
+        await out.idle()
+        afterSpeech()
+        return
+      }
+      // Over (the interviewer closed, or time ran out): let the last words finish first.
+      heard.stop()
+      await out.idle()
+      setPhase('idle')
+      setS(next)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setS, afterSpeech],
+  )
+
+  /** The server was still answering an earlier copy of this answer (a refresh mid-reply): wait for it. */
+  const awaitEarlierReply = useCallback(async (before: number) => {
+    setPhase('thinking')
+    setNote('Your earlier answer is still being answered. Waiting for it…')
+    for (let i = 0; i < 60; i++) {
+      await sleep(1500)
+      const cur = await live.get(s.id).catch(() => null)
+      if (cur && (cur.messages.length > before || cur.status !== 'live')) {
+        setNote('')
+        if (cur.status !== 'live') return setS(cur)
+        setS(cur)
+        const lastMsg = cur.messages.at(-1)
+        if (lastMsg?.role === 'interviewer') await sayAll(lastMsg.text)
+        return
+      }
+    }
+    setNote('')
+    listen()
+  }, [s.id, setS, sayAll, listen])
+
   /**
    * Run one streamed turn: speak sentences as they arrive, keep captions in
    * step, then listen. `ack` plays a short acknowledgement if the reply is slow.
    */
   const runTurn = useCallback(
-    async (body: TurnBody, ack: boolean) => {
+    async (body: TurnBody, ack: boolean, turnId: string) => {
       heard.stop()
       out.stop()
       cut.current = false
       setFailed(null)
+      setNote('')
       setPhase('thinking')
-      setLive('')
+      setCaption('')
       let got = false
+      const before = s.messages.length
       const ackTimer = ack
         ? setTimeout(() => {
           if (got || cut.current) return
@@ -277,31 +299,53 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
           out.enqueue(pick)
         }, ACK_AFTER_MS)
         : null
+      abort.current?.abort()
+      const ctl = new AbortController()
+      abort.current = ctl
       const turn = streamTurn(s.id, body, (sentence) => {
         if (!got) micWhileSpeaking()
         got = true
         if (cut.current) return
         setPhase('speaking')
-        setLive((t) => (t ? `${t} ${sentence}` : sentence))
+        setCaption((t) => (t ? `${t} ${sentence}` : sentence))
         out.enqueue(sentence)
-      })
+      }, { tab: tabId(), turnId, signal: ctl.signal })
       inflight.current = turn
       try {
         const next = await turn
-        setS(next)
-        await out.idle()
-        if (next.done) {
-          heard.stop()
-          setPhase('idle')
-        } else afterSpeech()
+        // A retry of a turn that had already gone through: nothing streamed, so say the saved reply.
+        if (!got && next.messages.length > before) {
+          const said = next.messages.at(-1)
+          if (said?.role === 'interviewer') {
+            setPhase('speaking')
+            setCaption(said.text)
+            micWhileSpeaking()
+            out.enqueue(said.text)
+          }
+        }
+        await settle(next)
         return true
       } catch (e) {
         out.stop()
-        const msg = (e as Error).message
-        if ('opening' in body) setOpening({ state: 'failed', error: msg })
-        // Keep the answer: it can be sent again.
-        setFailed({ body, error: msg })
         heard.stop()
+        const err = e as TurnError
+        if (err.code === 'aborted') return false
+        if (err.code === 'other_tab') {
+          setPhase('idle')
+          onOtherTab()
+          return false
+        }
+        if (err.code === 'time_up' || err.code === 'ended') {
+          const cur = await live.get(s.id).catch(() => null)
+          if (cur) setS(cur)
+          return false
+        }
+        if (err.code === 'busy') {
+          void awaitEarlierReply(before)
+          return false
+        }
+        // Keep the answer: it can be sent again (same id, so never twice).
+        setFailed({ body, turnId, error: err.message })
         setPhase('idle')
         return false
       } finally {
@@ -310,41 +354,11 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [s.id, micWhileSpeaking, afterSpeech],
+    [s.id, s.messages.length, micWhileSpeaking, settle, onOtherTab, awaitEarlierReply, setS],
   )
 
-  /**
-   * A new interview: fetch the opening while the candidate is on the join
-   * screen, so pressing Join starts it straight away.
-   */
-  type Opener = { said: string[]; onSay: ((x: string) => void) | null; done: Promise<Session | null> }
-  const opener = useRef<Opener | null>(null)
-  const prepare = useCallback(() => {
-    const o: Opener = { said: [], onSay: null, done: Promise.resolve(null) }
-    setOpening({ state: 'preparing' })
-    o.done = streamTurn(s.id, { opening: true }, (x) => {
-      o.said.push(x)
-      o.onSay?.(x)
-    })
-      .then((next) => {
-        setOpening({ state: 'ready' })
-        return next
-      })
-      .catch((e: Error) => {
-        setOpening({ state: 'failed', error: e.message })
-        if (opener.current === o) opener.current = null
-        return null
-      })
-    opener.current = o
-  }, [s.id])
-  useEffect(() => {
-    if (s.messages.length || s.done || opener.current) return
-    prepare()
-    // Runs once per new interview.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.id])
-
-  const playOpener = async (o: Opener) => {
+  /** Play the opening prepared during the device check (or fetch it now). */
+  const playOpener = useCallback(async (o: Opener) => {
     cut.current = false
     setPhase(o.said.length ? 'speaking' : 'thinking')
     let started = false
@@ -353,7 +367,7 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
       started = true
       if (cut.current) return
       setPhase('speaking')
-      setLive((t) => (t ? `${t} ${x}` : x))
+      setCaption((t) => (t ? `${t} ${x}` : x))
       out.enqueue(x)
     }
     o.said.forEach(play)
@@ -364,37 +378,36 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
     inflight.current = null
     if (!next) {
       setPhase('idle')
-      setFailed({ body: { opening: true }, error: 'Please try again.' })
+      setFailed({ body: { opening: true }, turnId: '', error: o.error || 'Please try again.' })
       return
     }
-    setS(next)
-    await out.idle()
-    if (next.done) setPhase('idle')
-    else afterSpeech()
-  }
+    await settle(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [micWhileSpeaking, settle])
 
-  const join = () => {
-    setJoined(true)
-    // Start (or resume) the clock now. Only the start time is taken from the reply.
-    request<Session>(`/api/interviews/${s.id}`, { method: 'PATCH', body: JSON.stringify({ action: 'begin' }) })
-      .then((b) => setS((cur) => (cur ? { ...cur, startedAt: b.startedAt } : cur)))
-      .catch(() => {})
-    if (s.done) return
-    const o = opener.current
-    if (o && !s.messages.length) void playOpener(o)
-    else if (!s.messages.length) void runTurn({ opening: true }, false)
-    else void sayAll(last?.text ?? '')
-  }
-
-  const retryOpening = () => {
-    if (joined) void runTurn({ opening: true }, false)
-    else prepare()
-  }
+  // Begin: the opening, or the last question again when rejoining.
+  // (A short timer, so a development double-mount doesn't start it twice.)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (!s.messages.length) {
+        const o = takeOpening(s.id)
+        if (o && o.state !== 'failed') void playOpener(o)
+        else void runTurn({ opening: true }, false, '')
+      } else {
+        const lastMsg = s.messages.at(-1)!
+        if (lastMsg.role === 'interviewer') void sayAll(lastMsg.text)
+        else listen()
+      }
+    }, 80)
+    return () => clearTimeout(t)
+    // Once, when the room opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** Send what was said (and typed, and coded, and what the code printed) as the answer. */
   const send = useCallback(
-    async (opts: { hint?: boolean } = {}) => {
-      if (phase === 'thinking' || !online) return
+    async (opts: { hint?: boolean; final?: boolean } = {}) => {
+      if ((phase === 'thinking' && !opts.final) || !online) return
       // Answered after skipping: let the skipped reply finish saving first.
       if (inflight.current) {
         setPhase('thinking')
@@ -407,19 +420,22 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
       const withCode = editorOpen && code.trim() !== '' && (code !== sentCode.current || newRun)
       const codeToSend = withCode ? `// ${lang}\n${code}` : ''
       const run = withCode && fresh ? fresh.result.output : ''
-      if (!opts.hint && !spoken && !codeToSend) {
+      if (!opts.hint && !opts.final && !spoken && !codeToSend) {
         listen()
         return
       }
       let voice: VoiceStats | null = h.text ? h.stats : null
       if (voice && h.firstAt && listenedAt.current) voice = { ...voice, wait: Math.max(0, (h.firstAt - listenedAt.current) / 1000) }
       setTyped('')
-      const body: TurnBody = { text: opts.hint ? '' : spoken, hint: Boolean(opts.hint), code: opts.hint ? '' : codeToSend, run: opts.hint ? '' : run, voice }
+      const body: TurnBody = {
+        text: opts.hint ? '' : spoken, hint: Boolean(opts.hint), code: opts.hint ? '' : codeToSend, run: opts.hint ? '' : run, voice,
+        ...(opts.final ? { final: true } : {}),
+      }
       const after = () => {
         if (codeToSend) sentCode.current = code
         if (fresh) sentRun.current = fresh
       }
-      const ok = await runTurn(body, !opts.hint && Boolean(spoken))
+      const ok = await runTurn(body, !opts.hint && !opts.final && Boolean(spoken), newTurnId())
       if (ok) after()
       else setFailed((f) => (f ? { ...f, after } : f))
     },
@@ -429,28 +445,37 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
 
   const resend = async () => {
     if (!failed) return
-    const { body, after } = failed
-    if (await runTurn(body, false)) after?.()
+    const { body, turnId, after } = failed
+    if (await runTurn(body, false, turnId)) after?.()
   }
   const discard = () => {
     setFailed(null)
     listen()
   }
 
-  // A pause after speaking sends the answer, except while coding or offline.
+  // Time's up: whatever has been said goes as the last answer, and the interviewer closes.
+  useEffect(() => {
+    if (!timeUp || closingSent.current || blocked || !online) return
+    if (phase !== 'listening' && !(phase === 'idle' && failed && !('opening' in failed.body))) return
+    closingSent.current = true
+    setFailed(null)
+    void send({ final: true })
+  }, [timeUp, phase, blocked, online, failed, send])
+
+  // A pause after speaking sends the answer, except while coding, offline or paused.
   const hasSpeech = Boolean(heard.final || heard.interim)
   useEffect(() => {
-    if (phase !== 'listening' || !hasSpeech || editorOpen || !online) return
+    if (phase !== 'listening' || !hasSpeech || editorOpen || !online || blocked) return
     const t = setTimeout(() => void send(), PAUSES[pause])
     return () => clearTimeout(t)
-  }, [heard.lastHeard, phase, hasSpeech, editorOpen, send, pause, online])
+  }, [heard.lastHeard, phase, hasSpeech, editorOpen, send, pause, online, blocked])
 
-  // With headphones, speaking over the interviewer interrupts them.
+  // Full screen left: the mic goes quiet until you're back.
   useEffect(() => {
-    if (phase !== 'speaking' || !phones || !micOn) return
-    if (heard.lastHeard < speakingSince.current + 600) return
-    if (wordCount(`${heard.final} ${heard.interim}`) >= BARGE_WORDS) interrupt()
-  }, [heard.lastHeard, heard.final, heard.interim, phase, phones, micOn, interrupt])
+    if (blocked) heard.stop()
+    else if (phase === 'listening' && micOnRef.current && heard.supported) heard.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocked])
 
   const toggleMic = useCallback(() => {
     setMicOn((on) => {
@@ -473,181 +498,106 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
 
   // Keyboard: Space = Done (or Skip while they talk), M = mute, R = repeat, T = transcript. Not while typing.
   useEffect(() => {
-    if (!joined) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.closest('input, textarea, select, [contenteditable="true"]') || (e.key === ' ' && t.closest('button')))) return
-      if (e.ctrlKey || e.metaKey || e.altKey || feedbackBusy) return
+      if (e.ctrlKey || e.metaKey || e.altKey || blocked) return
       if (e.key === ' ' && phase === 'listening') {
         e.preventDefault()
         void send()
       } else if (e.key === ' ' && phase === 'speaking') {
         e.preventDefault()
         interrupt()
-      } else if (e.key.toLowerCase() === 'm') toggleMic()
+      } else if (e.key.toLowerCase() === 'm' && !typedOnly) toggleMic()
       else if (e.key.toLowerCase() === 'r' && phase !== 'thinking') repeat()
       else if (e.key.toLowerCase() === 't') setTranscriptOpen((x) => !x)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [joined, phase, send, toggleMic, interrupt, feedbackBusy])
-
-  // The debrief takes a little while: show what's happening.
-  useEffect(() => {
-    if (!feedbackBusy) return
-    setDebriefStep(0)
-    const t = setInterval(() => setDebriefStep((n) => Math.min(DEBRIEF_STEPS.length - 1, n + 1)), 4500)
-    return () => clearInterval(t)
-  }, [feedbackBusy])
+  }, [phase, send, toggleMic, interrupt, blocked, typedOnly])
 
   const stopAll = () => {
+    abort.current?.abort()
     heard.stop()
     out.stop()
     cam.current?.getTracks().forEach((t) => t.stop())
   }
 
-  const end = async () => {
-    if (!s.done && !window.confirm('End the interview now and get your feedback?')) return
-    heard.stop()
-    out.stop()
-    if (await onFeedback()) {
-      stopAll()
-      store.set(codeKey(s.id), '')
-    }
+  const end = () => {
+    if (!window.confirm('End the interview now and get your debrief?')) return
+    stopAll()
+    onEnd()
   }
 
   const leave = () => {
-    if (joined && !s.done && answered && !window.confirm('Leave the call? The interview is kept: you can rejoin it from Interviews and carry on.')) return
+    if (answered && !window.confirm('Leave the call? The interview is kept, and the time you’re away isn’t counted. Rejoin it from Interviews.')) return
     stopAll()
     navigate('/interviews')
   }
 
-  const speakerTest = async () => {
-    setSpeaker('playing')
-    await out.speak(`Hi, I'm ${INTERVIEWER_NAMES[s.style ?? 'balanced']}. If you can hear me clearly, you're all set.`)
-    setSpeaker('played')
+  // ---------- pause ----------
+  const whyNoPause = cannotPause(s, serverNow) ?? (phase === 'thinking' || phase === 'speaking' ? `Wait for ${name} to finish, then pause.` : null)
+  const pauseNow = async () => {
+    setPauseBusy(true)
+    setNotice('')
+    try {
+      out.stop()
+      heard.stop()
+      setS(await live.pause(s.id))
+    } catch (e) {
+      const err = e as ApiError
+      if (err.code === 'other_tab') onOtherTab()
+      else setNotice(err.message)
+    } finally {
+      setPauseBusy(false)
+    }
   }
+  const resumeNow = useCallback(async () => {
+    setPauseBusy(true)
+    try {
+      setS(await live.resume(s.id))
+    } catch (e) {
+      const err = e as ApiError
+      if (err.code === 'other_tab') onOtherTab()
+      else setNotice(err.message)
+    } finally {
+      setPauseBusy(false)
+    }
+  }, [s.id, setS, onOtherTab])
+  const pauseLeft = s.pausedAt ? Math.max(0, MAX_PAUSE_MS - (serverNow - Date.parse(s.pausedAt))) : 0
+  const pausesLeft = MAX_PAUSES - (s.pauses ?? 0)
+  // A pause ends by itself at its limit.
+  useEffect(() => {
+    if (paused && pauseLeft <= 0 && !pauseBusy) void resumeNow()
+  }, [paused, pauseLeft, pauseBusy, resumeNow])
+
+  // ---------- the "More" menu ----------
+  const moreRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!moreOpen) return
+    const away = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMoreOpen(false)
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [moreOpen])
 
   const listeningNow = phase === 'listening' && heard.listening
-  const name = INTERVIEWER_NAMES[s.style ?? 'balanced']
   const stages = STAGES[s.kind]
   const stageIdx = Math.max(0, stages.findIndex((x) => x.id === stageOf(s)))
-
-  // ---------- before joining: a device check, like a real call ----------
-  if (!joined) {
-    const micCheck: [CheckState, React.ReactNode] =
-      mic.state === 'checking' ? ['wait', 'Asking for your microphone…']
-        : mic.state === 'ok' ? [heardYou ? 'ok' : 'wait', heardYou ? 'We can hear you.' : 'Say something: the bar should move.']
-          : mic.state === 'blocked' ? ['bad', <>Blocked. Allow the microphone from the icon in the address bar, then <button className="link-btn" onClick={() => void mic.request()}>try again</button>. Or type your answers.</>]
-            : mic.state === 'missing' ? ['bad', <>No microphone found. Plug one in and <button className="link-btn" onClick={() => void mic.request()}>try again</button>, or type your answers.</>]
-              : ['warn', 'This browser can’t use a microphone here. You’ll type your answers.']
-    const sttCheck: [CheckState, string] = heard.supported
-      ? ['ok', 'Your answers are written down as you speak.']
-      : ['warn', 'Not available in this browser, so you’ll type your answers. Chrome, Edge or Safari let you speak them.']
-    const spkCheck: [CheckState, React.ReactNode] = !out.supported
-      ? ['warn', 'This browser can’t speak, so you’ll read the interviewer’s words as captions.']
-      : speaker === 'played' ? ['ok', <>Played. Didn’t hear it? Turn the volume up or pick another output, then <button className="link-btn" onClick={() => void speakerTest()}>play again</button>.</>]
-        : ['wait', <button className="btn sm" onClick={() => void speakerTest()} disabled={speaker === 'playing'}>{speaker === 'playing' ? 'Playing…' : 'Play a test sound'}</button>]
-    const camCheck: [CheckState, string] = camOn && !camError ? ['ok', 'Only you can see it. Nothing is recorded.'] : ['warn', camError ?? 'Off. That’s fine: the interviewer can’t see you anyway.']
-    const ivCheck: [CheckState, React.ReactNode] = s.done
-      ? ['ok', 'This interview has wrapped up. Join to get your debrief.']
-      : s.messages.length
-        ? ['ok', `Ready to pick up where you left off (${fmtClock(Math.max(0, elapsed))} of ${s.minutes}:00 used).`]
-        : opening.state === 'failed'
-          ? ['bad', <>Couldn’t prepare the first question{opening.error ? `: ${opening.error}` : '.'} <button className="link-btn" onClick={retryOpening}>Try again</button></>]
-          : opening.state === 'ready' ? ['ok', `${name} is ready for you.`] : ['wait', `${name} is preparing your first question…`]
-
-    return (
-      <div className="vr vr-lobby">
-        <div className="vr-pre">
-          <div className="vr-pre-left">
-            <div className="vr-self pre">
-              {camOn && !camError ? <video ref={videoRef} autoPlay muted playsInline /> : <span className="vr-self-off">{camError ?? 'Camera off'}</span>}
-              {mic.state === 'ok' && <MicBars level={level} />}
-            </div>
-            <div className="vr-pre-cam">
-              <button className={`vr-btn ${camOn ? '' : 'off'}`} onClick={() => setCamOn(!camOn)} aria-pressed={camOn}>{camOn ? 'Camera on' : 'Camera off'}</button>
-              <button className={`vr-btn ${micOn ? '' : 'off'}`} onClick={() => setMicOn(!micOn)} aria-pressed={micOn} disabled={mic.state !== 'ok'}>{micOn ? 'Mic on' : 'Mic off'}</button>
-            </div>
-          </div>
-          <div className="vr-pre-side">
-            <h1>{KINDS[s.kind].label}</h1>
-            <p className="vr-pre-sub">
-              {s.kind === 'hr' ? s.topic : `${s.topic} · ${LEVELS[s.level]}`} · {s.minutes} minutes · {name}, {STYLES[s.style ?? 'balanced'].label.toLowerCase()} interviewer
-              {s.jobTitle ? <><br />Practising for {s.jobTitle}</> : null}
-              {s.focus ? <><br />Retake, focusing on: {s.focus}</> : null}
-            </p>
-
-            <ul className="vr-checks" aria-label="Device check">
-              <Check state={micCheck[0]} label="Microphone">{micCheck[1]}</Check>
-              <Check state={sttCheck[0]} label="Speech to text">{sttCheck[1]}</Check>
-              <Check state={spkCheck[0]} label="Speaker">{spkCheck[1]}</Check>
-              <Check state={camCheck[0]} label="Camera">{camCheck[1]}</Check>
-              {!online && <Check state="bad" label="Connection">You’re offline. Reconnect to start.</Check>}
-              <Check state={ivCheck[0]} label="Interviewer">{ivCheck[1]}</Check>
-            </ul>
-
-            <details className="vr-how">
-              <summary>How it works</summary>
-              <ol className="vr-flow" aria-label="How the round goes">
-                {stages.map((x) => <li key={x.id}>{x.label}</li>)}
-              </ol>
-              <ul className="vr-pre-list">
-                <li>{name} speaks; answer out loud, as on a call. Pause, press <b>Done</b> or <kbd>Space</kbd> to hand back.</li>
-                <li><kbd>R</kbd> repeats the question, <kbd>M</kbd> mutes, <kbd>T</kbd> shows the transcript. Say “can you repeat that?” or “give me a moment” as you would in a real interview.</li>
-                {(s.kind === 'coding' || s.kind === 'technical') && <li>When it’s time to code, an editor opens. Python and JavaScript run right in the page; keep talking while you type.</li>}
-              </ul>
-            </details>
-
-            <div className="vr-pause" role="radiogroup" aria-label="Pause before your answer is sent">
-              <span>Send my answer after a pause of</span>
-              {(Object.keys(PAUSES) as PauseKey[]).map((k) => (
-                <button
-                  key={k}
-                  role="radio"
-                  aria-checked={pause === k}
-                  className={pause === k ? 'on' : ''}
-                  onClick={() => {
-                    setPause(k)
-                    store.set('interview-pause', k)
-                  }}
-                >
-                  {(PAUSES[k] / 1000).toFixed(1)} s
-                </button>
-              ))}
-            </div>
-            {heard.supported && mic.state === 'ok' && (
-              <label className="vr-phones">
-                <input
-                  type="checkbox"
-                  checked={phones}
-                  onChange={(e) => {
-                    setPhones(e.target.checked)
-                    store.set('interview-phones', e.target.checked ? '1' : '')
-                  }}
-                />
-                <span><b>I’m wearing headphones</b><small>Lets you interrupt the interviewer by speaking. Without headphones the mic would hear the interviewer’s own voice.</small></span>
-              </label>
-            )}
-            {heard.supported && <p className="vr-fine">Your browser turns your speech into text (Chrome uses Google’s speech service for this).</p>}
-            <div className="vr-pre-controls">
-              <button className="btn primary vr-join" onClick={join} disabled={!online}>
-                {s.done ? 'Join and get my debrief' : s.messages.length ? 'Rejoin the interview' : 'Join the interview'}<ArrowRightIcon />
-              </button>
-              <button className="link-btn" onClick={() => navigate('/interviews')}>Back to interviews</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // ---------- in the call ----------
   const showSide = Boolean(board) || editorOpen || transcriptOpen
-  /** Speaking works: typing is still there, but secondary. */
-  const voiceFirst = heard.supported && micOn && !heard.error && mic.state === 'ok'
-  const caption = phase === 'speaking' ? live : phase === 'idle' && !failed ? live || last?.text || '' : ''
+  /** Speaking works: typing is still there, behind "Type instead". */
+  const voiceFirst = !typedOnly && heard.supported && micOn && !heard.error && mic.state === 'ok'
+  const showTyping = !voiceFirst || typing || Boolean(typed)
+  const shown = phase === 'speaking' ? caption : phase === 'idle' && !failed ? caption || last?.text || '' : ''
+  const codeRound = s.kind === 'coding' || editorOpen || Boolean(cue)
+
   return (
     <div className={`vr ${showSide ? 'with-side' : ''}`}>
       <header className="vr-top">
@@ -660,8 +610,8 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
           ))}
         </ol>
         <span className="vr-top-right">
-          <span className={`vr-clock ${over ? 'over' : soon ? 'soon' : ''}`} aria-label={`Time used ${fmtClock(elapsed)} of ${s.minutes} minutes`}>
-            {fmtClock(elapsed)}<small> / {s.minutes}:00</small>
+          <span className={`vr-clock ${timeUp ? 'over' : soon ? 'soon' : ''} ${paused ? 'paused' : ''}`} aria-label={`Time left ${fmtClock(Math.max(0, leftMs))} of ${s.minutes} minutes${paused ? ', paused' : ''}`} title={`${fmtClock(elapsed)} used`}>
+            {fmtClock(Math.max(0, leftMs))}<small>{paused ? ' paused' : ' left'}</small>
           </span>
           <button className="vr-btn sm ghost" onClick={leave}>Leave</button>
         </span>
@@ -669,16 +619,18 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
       <p className="vr-stage-now" aria-hidden="true">{stages[stageIdx].label} · {stageIdx + 1} of {stages.length}</p>
 
       {!online && <div className="vr-banner bad" role="status"><AlertIcon /> You’re offline. Nothing is lost: reconnect and carry on.</div>}
-      {over && !s.done && <div className="vr-banner" role="status">Time’s up. {name} will wrap up after your next answer, or press End for your debrief now.</div>}
+      {timeUp && <div className="vr-banner" role="status">Time’s up. {name} is wrapping up the interview.</div>}
+      {!timeUp && soon && !paused && <div className="vr-banner soft" role="status">{Math.ceil(leftMs / 60_000)} minute{Math.ceil(leftMs / 60_000) === 1 ? '' : 's'} left.</div>}
+      {notice && <div className="vr-banner" role="alert">{notice} <button className="link-btn" onClick={() => setNotice('')}>Dismiss</button></div>}
 
       <div className="vr-main">
         <section className="vr-stage" aria-label="Video call">
-          <Interviewer phase={phase} beat={out.beat} />
-          <div className="vr-name">{name} · {s.kind === 'hr' ? 'Recruiter' : 'Interviewer'} · {phaseLabel(phase, listeningNow)}</div>
+          <Interviewer phase={paused ? 'idle' : phase} beat={out.beat} name={name} />
+          <div className="vr-name">{name} · {s.kind === 'hr' ? 'Recruiter' : 'Interviewer'} · {paused ? 'paused' : phaseLabel(phase, listeningNow)}</div>
           <div className={`vr-self ${camOn && !camError ? '' : 'off'}`}>
             {camOn && !camError ? <video ref={videoRef} autoPlay muted playsInline /> : <span className="vr-self-off">You</span>}
-            {micOn && mic.state === 'ok' && <MicBars level={level} />}
-            {!micOn && <span className="vr-muted">Muted</span>}
+            {micOn && mic.state === 'ok' && !typedOnly && <MicBars level={level} />}
+            {(!micOn || typedOnly) && <span className="vr-muted">{typedOnly ? 'Typing' : 'Muted'}</span>}
           </div>
         </section>
 
@@ -730,97 +682,75 @@ export default function VideoRoom({ s, setS, onFeedback, feedbackBusy }: {
               {!('opening' in failed.body) && <button className="btn sm" onClick={discard}>Discard and answer again</button>}
             </div>
           </div>
-        ) : caption ? (
-          <p className="vr-cap-them">{caption}</p>
+        ) : shown ? (
+          <p className="vr-cap-them">{shown}</p>
         ) : phase === 'thinking' ? (
-          <p className="vr-cap-wait">{name} is thinking…</p>
+          <p className="vr-cap-wait">{note || `${name} is thinking…`}</p>
         ) : (
           <p className="vr-cap-you">
-            {hasSpeech ? <>{heard.final} <span>{heard.interim}</span></> : heard.supported && micOn ? 'Listening… answer out loud.' : 'Type your answer below.'}
+            {hasSpeech ? <>{heard.final} <span>{heard.interim}</span></> : voiceFirst ? 'Listening… answer out loud.' : 'Type your answer below.'}
           </p>
         )}
-        {heard.error && <p className="vr-cap-err">{heard.error}</p>}
+        {heard.error && !typedOnly && <p className="vr-cap-err">{heard.error}</p>}
         {phase === 'listening' && (hasSpeech || typed) && (
           <p className="vr-cap-hint">
-            {editorOpen ? `Press Done when you want ${name} to look.` : `Sends after a ${(PAUSES[pause] / 1000).toFixed(1)} s pause.`}{' '}
+            {editorOpen ? `Press Done when you want ${name} to look.` : voiceFirst && !typed ? `Sends after a ${(PAUSES[pause] / 1000).toFixed(1)} s pause.` : 'Press Enter to send.'}{' '}
             <button className="link-btn" onClick={startOver}>Start over</button>
           </p>
         )}
-        {phase === 'speaking' && phones && <p className="vr-cap-hint">Start talking to interrupt.</p>}
-        {phase !== 'thinking' && !s.done && !failed && (
-          <form className={`vr-type ${voiceFirst ? 'quiet' : ''}`} onSubmit={(e) => { e.preventDefault(); void send() }}>
-            <input
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              placeholder={voiceFirst ? 'Or type here (a name, a number, a correction)…' : 'Type your answer…'}
-              aria-label="Type your answer"
-              maxLength={6000}
-            />
-            <button className="btn sm" disabled={!typed.trim() || !online} aria-label="Send"><SendIcon /></button>
-          </form>
+        {phase !== 'thinking' && !failed && !timeUp && (
+          showTyping ? (
+            <form className="vr-type" onSubmit={(e) => { e.preventDefault(); void send() }}>
+              <input
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder={voiceFirst ? 'Type a name, a number or a correction…' : 'Type your answer…'}
+                aria-label="Type your answer"
+                maxLength={6000}
+                autoFocus={typing}
+                disabled={blocked}
+              />
+              <button className="btn sm" disabled={!typed.trim() || !online || blocked} aria-label="Send"><SendIcon /></button>
+            </form>
+          ) : (
+            <button className="link-btn vr-type-link" onClick={() => setTyping(true)}>Type instead</button>
+          )
         )}
       </div>
 
-      {s.done ? (
-        <div className="vr-wrap">
-          <p><b>{name} has wrapped up.</b> Get your debrief: a verdict, scores, answer-by-answer review, how you sounded, and what to practise next.</p>
-          <button className="btn primary" onClick={() => void end()} disabled={feedbackBusy}>{feedbackBusy ? 'Writing your debrief…' : 'Get my feedback'}</button>
-        </div>
-      ) : (
-        <nav className="vr-controls" aria-label="Call controls">
-          <button className={`vr-btn ${micOn ? '' : 'off'}`} onClick={toggleMic} aria-pressed={!micOn} disabled={!heard.supported}>{micOn ? 'Mute' : 'Unmute'}</button>
-          <button className={`vr-btn ${camOn ? '' : 'off'}`} onClick={() => setCamOn(!camOn)} aria-pressed={!camOn}>{camOn ? 'Camera' : 'Camera off'}</button>
-          {(s.kind === 'coding' || s.kind === 'technical' || editorOpen) && (
-            <button className={`vr-btn ${editorOpen ? 'on' : ''}`} onClick={() => setEditorOpen(!editorOpen)} aria-pressed={editorOpen}><CodeIcon /> Code</button>
+      <nav className="vr-controls" aria-label="Call controls">
+        {!typedOnly && <button className={`vr-btn ${micOn ? '' : 'off'}`} onClick={toggleMic} aria-pressed={!micOn} disabled={!heard.supported}>{micOn ? 'Mute' : 'Unmute'}</button>}
+        {codeRound && (
+          <button className={`vr-btn ${editorOpen ? 'on' : ''}`} onClick={() => setEditorOpen(!editorOpen)} aria-pressed={editorOpen}><CodeIcon /> Code</button>
+        )}
+        {s.kind !== 'hr' && <button className="vr-btn" onClick={() => void send({ hint: true })} disabled={phase === 'thinking' || phase === 'speaking' || !online || timeUp || blocked}>Hint</button>}
+        {phase === 'speaking' && <button className="vr-btn" onClick={interrupt}>Skip</button>}
+        <button className="vr-btn" onClick={() => void pauseNow()} disabled={Boolean(whyNoPause) || pauseBusy} title={whyNoPause ?? `Stop the clock for up to 5 minutes (${pausesLeft} left)`}>Pause</button>
+        <div className="vr-more" ref={moreRef}>
+          <button className={`vr-btn ${moreOpen ? 'on' : ''}`} aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>More</button>
+          {moreOpen && (
+            <div className="vr-menu" role="menu" aria-label="More controls">
+              <button role="menuitem" onClick={() => { setMoreOpen(false); repeat() }} disabled={phase === 'thinking' || !last}>Repeat the question <kbd>R</kbd></button>
+              <button role="menuitemcheckbox" aria-checked={transcriptOpen} onClick={() => { setMoreOpen(false); setTranscriptOpen(!transcriptOpen) }}>{transcriptOpen ? 'Hide' : 'Show'} the transcript <kbd>T</kbd></button>
+              <button role="menuitemcheckbox" aria-checked={camOn} onClick={() => { setMoreOpen(false); setCamOn(!camOn) }}>Turn camera {camOn ? 'off' : 'on'}</button>
+            </div>
           )}
-          <button className={`vr-btn ${transcriptOpen ? 'on' : ''}`} onClick={() => setTranscriptOpen(!transcriptOpen)} aria-pressed={transcriptOpen}>Transcript</button>
-          <button className="vr-btn" onClick={repeat} disabled={phase === 'thinking' || !last}>Repeat</button>
-          {s.kind !== 'hr' && <button className="vr-btn" onClick={() => void send({ hint: true })} disabled={phase === 'thinking' || phase === 'speaking' || !online}>Hint</button>}
-          {phase === 'speaking' && <button className="vr-btn" onClick={interrupt}>Skip</button>}
-          <button className="btn primary vr-done" onClick={() => void send()} disabled={phase !== 'listening' || !online}>Done<SendIcon /></button>
-          <button className="vr-btn end" onClick={() => void end()} disabled={!answered || feedbackBusy} title={answered ? undefined : 'Answer at least one question first, or Leave'}>End</button>
-        </nav>
-      )}
+        </div>
+        <button className="btn primary vr-done" onClick={() => void send()} disabled={phase !== 'listening' || !online || timeUp || blocked}>Done<SendIcon /></button>
+        <button className="vr-btn end" onClick={end} disabled={!answered} title={answered ? undefined : 'Answer at least one question first, or Leave'}>End</button>
+      </nav>
 
-      {feedbackBusy && (
-        <div className="vr-debrief" role="status" aria-live="polite">
-          <div className="vr-debrief-card">
-            <span className="iv-spin" aria-hidden="true" />
-            <h2>Writing your debrief</h2>
-            <ol>
-              {DEBRIEF_STEPS.map((x, i) => (
-                <li key={x} className={i < debriefStep ? 'done' : i === debriefStep ? 'on' : ''}>{i < debriefStep && <CheckIcon />}{x}</li>
-              ))}
-            </ol>
-            <p>Usually under a minute.</p>
+      {paused && !lostFullscreen && (
+        <div className="iv-guard" role="alertdialog" aria-modal="true" aria-labelledby="pause-h">
+          <div className="iv-guard-card">
+            <h2 id="pause-h">Paused</h2>
+            <p className="iv-pause-clock">{fmtClock(pauseLeft)}</p>
+            <p>The interview clock is stopped. It carries on by itself when this pause runs out.{pausesLeft > 0 ? ` ${pausesLeft} pause${pausesLeft === 1 ? '' : 's'} left after this one.` : ' This was your last pause.'}</p>
+            <button className="btn primary" onClick={() => void resumeNow()} disabled={pauseBusy}>{pauseBusy ? 'Resuming…' : 'Resume the interview'}</button>
           </div>
         </div>
       )}
     </div>
-  )
-}
-
-function Check({ state, label, children }: { state: CheckState; label: string; children: React.ReactNode }) {
-  return (
-    <li className={`vr-check ${state}`}>
-      <span className="vr-check-icon" aria-hidden="true">
-        {state === 'ok' ? <CheckIcon /> : state === 'wait' ? <i className="vr-check-dot" /> : <AlertIcon />}
-      </span>
-      <span className="vr-check-body">
-        <b>{label}<span className="sr-only">: {state === 'ok' ? 'ready' : state === 'wait' ? 'waiting' : state === 'warn' ? 'limited' : 'problem'}</span></b>
-        <span>{children}</span>
-      </span>
-    </li>
-  )
-}
-
-/** A live microphone level: three bars that follow how loud you are. */
-function MicBars({ level }: { level: number }) {
-  const h = (k: number) => `${Math.round(3 + Math.min(1, level * k) * 11)}px`
-  return (
-    <span className="vr-level live" aria-hidden="true">
-      <i style={{ height: h(0.8) }} /><i style={{ height: h(1.3) }} /><i style={{ height: h(1) }} />
-    </span>
   )
 }
 
@@ -831,35 +761,19 @@ function phaseLabel(p: Phase, live: boolean): string {
   return 'in the call'
 }
 
-/** The interviewer: a drawn portrait that blinks, breathes, and talks while the voice plays. */
-function Interviewer({ phase, beat }: { phase: Phase; beat: number }) {
+/**
+ * The interviewer, as a voice orb: it breathes while waiting, glows and
+ * pulses with the words while speaking, turns while thinking, and holds a
+ * steady ring while listening to you.
+ */
+function Interviewer({ phase, beat, name }: { phase: Phase; beat: number; name: string }) {
   return (
-    <div className={`vr-face ${phase}`} aria-hidden="true">
-      <svg viewBox="0 0 200 200">
-        <circle className="vr-halo" cx="100" cy="98" r="78" />
-        {/* blazer, shirt and lapels */}
-        <path d="M28 200c4-34 30-52 72-52s68 18 72 52z" fill="#2f3a33" />
-        <path d="M86 150 100 176 114 150z" fill="#efe9dd" />
-        <path d="M86 150 100 176 93 200H72l7-44z" fill="#26302a" />
-        <path d="M114 150 100 176l7 24h21l-7-44z" fill="#26302a" />
-        {/* neck, ears, face */}
-        <rect x="89" y="118" width="22" height="34" rx="9" fill="#d6ab8a" />
-        <ellipse cx="62.5" cy="90" rx="6" ry="9" fill="#e0b896" />
-        <ellipse cx="137.5" cy="90" rx="6" ry="9" fill="#e0b896" />
-        <ellipse cx="100" cy="86" rx="37" ry="44" fill="#e9c6a5" />
-        <path d="M62 86c-3-31 15-50 39-50 23 0 39 15 38 41 0 5-1 9-2 12-3-15-13-24-27-26-11 7-27 11-45 11-1 4-2 8-3 12z" fill="#2a211a" />
-        <g fill="none" stroke="#2a211a" strokeWidth="2.6" strokeLinecap="round">
-          <path d="M77 76q8-4 16-1" />
-          <path d="M107 75q8-3 16 1" />
-        </g>
-        <g className="vr-eyes" fill="#231b14">
-          <ellipse cx="85" cy="88" rx="3.6" ry="4.4" />
-          <ellipse cx="115" cy="88" rx="3.6" ry="4.4" />
-        </g>
-        <path d="M100 92q-3.5 9 0 13" fill="none" stroke="#c4967a" strokeWidth="2" strokeLinecap="round" />
-        <rect key={beat % 2} className="vr-mouth" x="91" y="111" width="18" height="5" rx="2.5" />
-      </svg>
-      {phase === 'thinking' && <span className="vr-dots"><i /><i /><i /></span>}
+    <div className={`vr-orb ${phase}`} aria-hidden="true">
+      <span className="vr-orb-ring r2" />
+      <span className="vr-orb-ring r1" />
+      <span key={phase === 'speaking' ? beat % 2 : 'still'} className="vr-orb-core">
+        <span className="vr-orb-initial">{name.slice(0, 1)}</span>
+      </span>
     </div>
   )
 }

@@ -42,8 +42,11 @@ const EVENT_TEXT: Record<string, string> = {
   'submit.not_confirmed': 'Back to review',
   'submit.self_reported': 'You submitted it yourself in the browser',
   'browser.reopened': 'Reopened the browser window',
+  'browser.used': 'You used the live page',
+  'batch.queued': 'Started with other shortlisted jobs',
+  'batch.note': 'Resume note',
   'status.failed': 'Stopped with an error',
-  'status.blocked': 'Waiting for you in the browser window',
+  'status.blocked': 'Waiting for you in the live page',
   'status.needs_input': 'Needs your answers',
   'status.reviewing': 'Ready for your review',
   'status.unconfirmed': 'Submit not confirmed',
@@ -247,6 +250,7 @@ export default function ApplyPage({ params }: { params: Promise<{ sid: string }>
                     {e.data?.error ? <span className="muted">: {String(e.data.error)}</span> : null}
                     {e.type === 'stage.changed' && e.data?.stage ? <span className="muted">: {String(e.data.stage)}</span> : null}
                     {e.type === 'fill.step' ? <span className="muted">: {String(e.data?.fields)} fields, {String(e.data?.needs_you)} need you</span> : null}
+                    {e.type === 'batch.note' && Array.isArray(e.data?.notes) ? <span className="muted">: {(e.data.notes as string[]).join(' ')}</span> : null}
                   </span>
                 </div>
               ))}

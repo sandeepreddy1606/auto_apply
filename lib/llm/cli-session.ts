@@ -211,5 +211,8 @@ export async function* streamTurn(t: TurnInput): AsyncGenerator<string, string> 
     live.onLine = null
     live.busy = false
     live.lastUsed = Date.now()
+    // Stopped before the reply finished (the browser left): the process would
+    // keep generating a reply nobody hears. Close it; the next turn starts fresh.
+    if (!finished) close(t.key)
   }
 }

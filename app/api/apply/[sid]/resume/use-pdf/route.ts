@@ -1,9 +1,5 @@
-import fs from 'node:fs'
-import path from 'node:path'
-
-import { assertCanChangeResume, lockVersion } from '@/lib/apply/relock'
+import { assertCanChangeResume, attachPdf } from '@/lib/apply/relock'
 import { getSession } from '@/lib/apply/sessions'
-import { createVersion, getDefaultBase, pdfPathFor, updateVersion } from '@/lib/resume/store'
 import { HttpError, handler, intParam, json, readJson } from '@/lib/server/http'
 import { listResumes, pathFor } from '@/lib/server/resumes'
 
@@ -27,28 +23,5 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ sid: s
   if (!s) throw new HttpError(404, 'Application not found')
   assertCanChangeResume(s)
   const { resume_id } = await readJson<{ resume_id?: string }>(req)
-  const src = resume_id ? pathFor(String(resume_id)) : null
-  if (!src) throw new HttpError(400, 'Pick one of your uploaded resumes (Settings → Resumes).')
-  if (!/\.pdf$/i.test(src)) throw new HttpError(400, 'Only PDF resumes can be attached to applications.')
-  const head = fs.readFileSync(src).subarray(0, 5).toString('latin1')
-  if (head !== '%PDF-') throw new HttpError(400, 'That file isn’t a valid PDF.')
-
-  const base = await getDefaultBase()
-  const vid = await createVersion({
-    base_id: base?.id ?? 0,
-    job_id: s.job_id,
-    session_id: sid,
-    latex: '',
-    generated_by: 'upload',
-    status: 'draft',
-    hint: path.basename(src),
-  })
-  // Copy into the version folder so later edits/deletes in Settings → Resumes
-  // don't change what this application was sent with.
-  const dest = pdfPathFor(vid)
-  fs.mkdirSync(path.dirname(dest), { recursive: true })
-  fs.copyFileSync(src, dest)
-  await updateVersion(vid, { pdf_path: dest, compile_log: { ok: true, errors: [] } })
-
-  return json(await lockVersion(s, vid, { uploaded_pdf: path.basename(src) }))
+  return json(await attachPdf(s, String(resume_id ?? '')))
 })

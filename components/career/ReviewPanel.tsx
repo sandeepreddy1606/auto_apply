@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import LiveBrowser from '@/components/career/LiveBrowser'
 import { useToast } from '@/components/Toast'
 import { career } from '@/lib/career-api'
 import type { ApplyDetail } from '@/lib/career-api'
@@ -126,6 +127,17 @@ export default function ReviewPanel({ d, reload }: { d: ApplyDetail; reload: () 
   const working = ['filling', 'submitting'].includes(s.status)
   const editable = ['reviewing', 'needs_input', 'blocked'].includes(s.status)
   const nEdits = Object.keys(edits).length
+  const hidden = d.browser?.hidden ?? false
+  const captcha = Boolean(plan?.warnings.some((w) => /CAPTCHA|not a robot/i.test(w)))
+  // The live page opens by itself when you're needed in it, or while it's being worked on.
+  const liveAuto = working || ['blocked', 'unconfirmed', 'failed'].includes(s.status) || captcha
+  const [liveOpen, setLiveOpen] = useState(false)
+  const liveShown = (liveAuto || liveOpen) && !['resume_ready', 'created', 'resume_drafting', 'submitted', 'cancelled'].includes(s.status)
+  const liveHint =
+    s.status === 'blocked' ? 'Sign in, create the account, or click the site’s Apply button right here. Then press “Continue filling”.'
+      : captcha ? 'Solve the check in the page, then press Submit application.'
+        : s.status === 'unconfirmed' ? 'Look for a confirmation message or email on the page.'
+          : undefined
 
   return (
     <div>
@@ -134,9 +146,12 @@ export default function ReviewPanel({ d, reload }: { d: ApplyDetail; reload: () 
         busy={busy}
         nNeed={counts.need}
         onFill={() => act('fill', () => career.fill(s.id))}
-        onFocus={() => act('focus', () => career.focus(s.id))}
+        onFocus={hidden ? undefined : () => act('focus', () => career.focus(s.id))}
+        onLive={() => setLiveOpen((x) => !x)}
+        liveShown={liveShown}
+        liveAuto={liveAuto}
         onSelf={() =>
-          window.confirm('Mark this application as submitted? Only do this if you finished and sent it yourself in the browser window.') &&
+          window.confirm('Mark this application as submitted? Only do this if you finished and sent it yourself in the browser.') &&
           act('self', () => career.selfSubmitted(s.id), 'Marked as applied.')
         }
         onConfirm={(yes) => act('confirm', () => career.confirm(s.id, yes), yes ? 'Marked as submitted.' : undefined)}
@@ -144,7 +159,17 @@ export default function ReviewPanel({ d, reload }: { d: ApplyDetail; reload: () 
       />
       {plan?.warnings.map((w, i) => <div key={i} className="warn-box" style={{ marginBottom: 8 }}>{w}</div>)}
 
-      {plan && (
+      {liveShown && (
+        <LiveBrowser
+          sid={s.id}
+          canControl={!working}
+          why={working ? 'Watching the autofill. You can use the page yourself once it stops.' : undefined}
+          hint={liveHint}
+        />
+      )}
+
+      {/* With nothing filled yet, the live page already shows what the site shows. */}
+      {plan && (rows.length > 0 || !liveShown) && (
         <div className={`review-grid ${rows.length ? '' : 'only-shot'}`}>
           {rows.length > 0 && (
           <div>
@@ -248,6 +273,9 @@ function NextStep({
   nNeed,
   onFill,
   onFocus,
+  onLive,
+  liveShown,
+  liveAuto,
   onSelf,
   onConfirm,
   onCancel,
@@ -256,7 +284,11 @@ function NextStep({
   busy: string | null
   nNeed: number
   onFill: () => void
-  onFocus: () => void
+  /** Bring the real browser window forward (only when there is one). */
+  onFocus?: () => void
+  onLive: () => void
+  liveShown: boolean
+  liveAuto: boolean
   onSelf: () => void
   onConfirm: (yes: boolean) => void
   onCancel: () => void
@@ -268,8 +300,13 @@ function NextStep({
       {label}
     </GatedButton>
   )
-  const show = <button className="btn" onClick={onFocus}>Show browser window</button>
-  const self = <button className="btn ghost" title="You finished the form yourself in the browser window" onClick={onSelf}>I submitted it myself</button>
+  const show = (
+    <>
+      {!liveAuto && <button className="btn" onClick={onLive} aria-pressed={liveShown}>{liveShown ? 'Hide the live page' : 'Show the live page'}</button>}
+      {onFocus && <button className="btn ghost" onClick={onFocus}>Bring the browser window forward</button>}
+    </>
+  )
+  const self = <button className="btn ghost" title="You finished the form yourself in the browser" onClick={onSelf}>I submitted it myself</button>
   const cancel = <button className="btn ghost danger-text" onClick={onCancel}>Cancel application</button>
 
   let tone = 'info'
@@ -279,14 +316,14 @@ function NextStep({
   switch (s.status) {
     case 'resume_ready':
       title = 'Fill the application'
-      why = 'A browser window opens, fills the form from your profile and answers, attaches your resume and stops before submitting. If the site asks you to sign in, do it there and press Continue filling.'
+      why = 'The application form is opened and filled from your profile and answers, your resume is attached, and it stops before submitting. You can watch it live here. If the site asks you to sign in, you do that in the live page and press Continue filling.'
       actions = <>{fillBtn('Autofill the application')}{cancel}</>
       break
     case 'filling':
     case 'submitting':
       tone = 'working'
       title = s.status === 'filling' ? 'Filling the form…' : 'Submitting…'
-      why = s.status === 'filling' ? 'Watch it in the automation browser window. Questions it can’t answer will be listed here.' : null
+      why = s.status === 'filling' ? 'Watch it live below. Questions it can’t answer will be listed here.' : null
       actions = show
       break
     case 'blocked':
@@ -310,7 +347,7 @@ function NextStep({
     case 'unconfirmed':
       tone = 'warn'
       title = 'Did the application go through?'
-      why = s.error || 'It was submitted, but no confirmation page appeared. Check the browser window.'
+      why = s.error || 'It was submitted, but no confirmation page appeared. Check the live page below.'
       actions = (
         <>
           <button className="btn primary" onClick={() => onConfirm(true)}>Yes, it was submitted</button>
