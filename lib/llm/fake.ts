@@ -20,7 +20,9 @@ export async function* fakeInterviewTurn(prompt: string): AsyncGenerator<string,
     ? '<say>That’s our time. Thank you for walking me through your thinking today. You’ll hear back about next steps soon.</say>\n<stage>wrap</stage>\n<done>true</done>'
     : opening
       ? '<say>Hi, I’m Arjun, thanks for joining. We’ll work through one problem and then you can ask me anything. Take a look at the problem on your screen.</say>\n<stage>problem</stage>\n<show>Given an array of integers and k, return the length of the longest subarray with at most k distinct values.</show>'
-      : '<say>Good. Walk me through how you would handle an empty array.</say>\n<stage>approach</stage>'
+      : /a snapshot of it is attached/i.test(prompt)
+        ? '<say>Thanks, I can see your screen. Walk me through what you are showing me.</say>\n<stage>approach</stage>'
+        : '<say>Good. Walk me through how you would handle an empty array.</say>\n<stage>approach</stage>'
   await sleep(150)
   for (let i = 0; i < reply.length; i += 12) {
     yield reply.slice(i, i + 12)

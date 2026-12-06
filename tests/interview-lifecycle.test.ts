@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, describe, test } from 'node:test'
+import { after, beforeEach, describe, test } from 'node:test'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoapply-ivlife-'))
 process.env.AUTO_APPLY_DATA_DIR = tmpDir
@@ -18,6 +18,8 @@ delete process.env.AUTO_APPLY_MULTI_USER
 
 const iv = await import('../lib/interviews/index.ts')
 const store = await import('../lib/interviews/store.ts')
+const events = await import('../lib/interviews/events.ts')
+const ig = await import('../lib/interviews/integrity.ts')
 const { kvSet, kvGet, claim } = await import('../lib/tasks/queue.ts')
 const { sql } = await import('../lib/server/db.ts')
 const { runAs } = await import('../lib/server/tenant.ts')
@@ -67,17 +69,6 @@ describe('the clock', () => {
     assert.equal(iv.timeState(base({ status: 'ready' }), T0 + 99 * 60_000), 'running', 'not started: no clock yet')
   })
 
-  test('time away (since last seen) is not counted; a refresh keeps running', () => {
-    const s = base({
-      status: 'live', startedAt: at(0), lastSeenAt: at(12),
-      messages: [{ role: 'interviewer', text: 'Q', at: at(1) }, { role: 'candidate', text: 'A', at: at(10) }, { role: 'interviewer', text: 'Q2', at: at(10.1) }],
-    })
-    assert.equal(iv.clockOnJoin(s, new Date(T0 + 12.5 * 60_000)), s.startedAt, 'back within a minute')
-    const back = new Date(T0 + 90 * 60_000)
-    assert.equal(back.getTime() - Date.parse(iv.clockOnJoin(s, back)), 12 * 60_000, '12 minutes used before leaving')
-    assert.equal(iv.clockOnJoin(base(), back), back.toISOString(), 'first join starts now')
-  })
-
   test('the closing instruction reaches the interviewer when time is up', () => {
     const s = base({ status: 'live', messages: [{ role: 'interviewer', text: 'Q', at: at(1) }, { role: 'candidate', text: 'A', at: at(2) }] })
     assert.match(iv.nextTurnPrompt(s, new Date(T0), true), /time is up/i)
@@ -124,7 +115,11 @@ describe('setting up', () => {
   })
 })
 
+/** Only one interview runs at a time: end whatever an earlier test left running. */
+const endLeftovers = () => sql.run("UPDATE interview_sessions SET status = 'ended' WHERE status = 'live'")
+
 describe('the store', () => {
+  beforeEach(endLeftovers)
   test('imports the old one-list storage once, keeping more than 30', async () => {
     const old = Array.from({ length: 35 }, (_, i) => ({ ...base(), id: `old-${i}`, startedAt: at(-i * 60), createdAt: undefined, status: undefined, done: true, endedAt: at(-i * 60 + 20) }))
     await kvSet('interviews.sessions', old)
@@ -200,6 +195,7 @@ describe('the store', () => {
     const empty = await store.createSession({ ...NONE })
     await store.beginSession(empty.id, 't')
     await assert.rejects(store.requestDebrief(empty.id, 't'), (e: Error & { code?: string }) => e.code === 'no_answers')
+    await endLeftovers()
 
     const s = await store.createSession({ ...NONE })
     await store.beginSession(s.id, 't')
@@ -240,21 +236,7 @@ describe('the store', () => {
 })
 
 describe('pausing and the stuck debrief', () => {
-  test('a pause stops the clock, is capped, and is limited per interview', () => {
-    const live = base({ status: 'live', startedAt: at(0) })
-    const now = T0 + 10 * 60_000
-    assert.equal(iv.timeLeftMs(live, now), 20 * 60_000)
-    const paused = { ...live, pausedAt: at(10), pauses: 1 }
-    assert.equal(iv.timeLeftMs(paused, now + 3 * 60_000), 20 * 60_000, 'paused 3 min: nothing used')
-    assert.equal(iv.timeLeftMs(paused, now + 9 * 60_000), 16 * 60_000, 'a pause counts at most 5 minutes')
-    assert.equal(Date.parse(iv.resumedStart(paused, now + 2 * 60_000)) - T0, 2 * 60_000, 'resume moves the clock by the pause')
-    assert.match(iv.cannotPause(paused, now)!, /already paused/)
-    assert.match(iv.cannotPause({ ...live, pauses: 2 }, now)!, /both pauses/)
-    assert.match(iv.cannotPause(live, T0 + 31 * 60_000)!, /Time is up/)
-    assert.equal(iv.cannotPause(live, now), null)
-    assert.equal(iv.timeState(paused, T0 + 33 * 60_000), 'running', 'a paused clock is not past its deadline')
-  })
-
+  beforeEach(endLeftovers)
   test('a debrief scoring for over 5 minutes counts as stuck', () => {
     const s = base({ status: 'scoring', scoringAt: at(0) })
     assert.equal(iv.scoringStuck(s, T0 + 4 * 60_000), false)
@@ -262,36 +244,46 @@ describe('pausing and the stuck debrief', () => {
     assert.equal(iv.scoringStuck(base({ status: 'completed', scoringAt: at(0) }), T0 + 60 * 60_000), false)
   })
 
-  test('pause and resume on the server: answers wait, paused time is not counted', async () => {
+  test('there is no pausing, and time away from the room counts (and is recorded)', async () => {
     const s = await store.createSession({ ...NONE })
-    await store.beginSession(s.id, 't')
-    const p1 = await store.pauseSession(s.id, 't')
-    assert.ok(p1.pausedAt)
-    assert.equal(p1.pauses, 1)
-    await assert.rejects(store.pauseSession(s.id, 'other'), (e: Error & { code?: string }) => e.code === 'other_tab')
-    const turn = store.streamTurn(s.id, { text: 'an answer', hint: false }, { tab: 't', turnId: 'p1' })
-    await assert.rejects(turn.next(), (e: Error & { code?: string }) => e.code === 'paused')
-    // Paused for 3 minutes: resuming moves the clock on by 3 minutes.
-    const cur = await store.getSession(s.id)
-    const pausedAt = new Date(Date.now() - 3 * 60_000).toISOString()
-    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [JSON.stringify({ ...cur, pausedAt }), s.id])
-    const r = await store.resumeSession(s.id, 't')
-    assert.equal(r.pausedAt, undefined)
-    assert.ok(Math.abs(Date.parse(r.startedAt) - (Date.parse(cur.startedAt) + 3 * 60_000)) < 2000)
-    await store.pauseSession(s.id, 't')
-    await store.resumeSession(s.id, 't')
-    await assert.rejects(store.pauseSession(s.id, 't'), (e: Error & { code?: string }) => e.code === 'cannot_pause')
+    const begun = await store.beginSession(s.id, 't')
+    assert.equal('pauseSession' in store, false)
+    // Away for 10 minutes after answering: rejoining keeps the original start.
+    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [
+      JSON.stringify({
+        ...begun, lastSeenAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+        messages: [{ role: 'interviewer', text: 'Q', at: new Date(Date.now() - 11 * 60_000).toISOString() }, { role: 'candidate', text: 'A', at: new Date(Date.now() - 10 * 60_000).toISOString() }],
+      }),
+      s.id,
+    ])
+    const back = await store.beginSession(s.id, 't')
+    assert.equal(back.startedAt, begun.startedAt, 'the clock did not move')
+    const left = (await events.eventsOf(s.id)).find((e) => e.type === 'session.left_room')
+    assert.ok(left, 'leaving the room is in the log')
+    assert.ok(Math.abs((left!.ms ?? 0) - 10 * 60_000) < 5000)
+    assert.equal(left!.source, 'server')
   })
 
-  test('a pause ends by itself after 5 minutes (on the next heartbeat)', async () => {
+  test('the room stopping its monitoring is noticed once, from the heartbeat', async () => {
     const s = await store.createSession({ ...NONE })
     await store.beginSession(s.id, 't')
-    await store.pauseSession(s.id, 't')
-    const cur = await store.getSession(s.id)
-    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [JSON.stringify({ ...cur, pausedAt: new Date(Date.now() - 6 * 60_000).toISOString() }), s.id])
-    const hb = await store.heartbeat(s.id, 't')
-    assert.equal(hb.pausedAt, undefined)
-    assert.ok(Math.abs(Date.parse(hb.startedAt) - (Date.parse(cur.startedAt) + 5 * 60_000)) < 2000, 'only 5 minutes are given back')
+    await store.heartbeat(s.id, 't', { sent: 3 })
+    await store.heartbeat(s.id, 't', null)
+    assert.equal((await events.eventsOf(s.id)).filter((e) => e.type === 'session.telemetry_stopped').length, 0, 'one quiet beat is forgiven')
+    await store.heartbeat(s.id, 't', null)
+    await store.heartbeat(s.id, 't', null)
+    const quiet = (await events.eventsOf(s.id)).filter((e) => e.type === 'session.telemetry_stopped')
+    assert.equal(quiet.length, 1)
+    assert.equal(quiet[0].severity, 'critical')
+  })
+
+  test('a long silence between heartbeats is recorded as a gap', async () => {
+    const s = await store.createSession({ ...NONE })
+    const begun = await store.beginSession(s.id, 't')
+    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [JSON.stringify({ ...begun, lastSeenAt: new Date(Date.now() - 90_000).toISOString() }), s.id])
+    await store.heartbeat(s.id, 't', { sent: 0 })
+    const gap = (await events.eventsOf(s.id)).find((e) => e.type === 'network.heartbeat_gap')
+    assert.ok(gap && (gap.ms ?? 0) >= 89_000)
   })
 
   test('a stuck debrief turns into failed, ready to try again', async () => {
@@ -315,5 +307,178 @@ describe('pausing and the stuck debrief', () => {
 
   test('today’s allowance is unlimited on one machine', async () => {
     assert.deepEqual(await store.dailyAllowance(), { limit: 0, used: 0 })
+  })
+})
+
+describe('one interview at a time', () => {
+  beforeEach(endLeftovers)
+  const code = (c: string) => (e: Error & { code?: string }) => e.code === c
+
+  test('while one is in progress, another can be neither set up nor started', async () => {
+    const waiting = await store.createSession({ ...NONE })
+    const a = await store.createSession({ ...NONE })
+    await store.beginSession(a.id, 't')
+    await assert.rejects(store.createSession({ ...NONE }), code('in_progress'))
+    await assert.rejects(store.beginSession(waiting.id, 't'), code('in_progress'))
+    assert.equal((await store.activeInterview())?.id, a.id)
+    assert.equal(await store.activeInterview(a.id), null, 'it never blocks itself (rejoining)')
+    // Ending it (from anywhere) frees the way; its answers stay for the debrief.
+    const ended = await store.endSession(a.id)
+    assert.equal(ended.status, 'ended')
+    assert.equal(ended.endReason, 'user_ended')
+    assert.equal((await store.beginSession(waiting.id, 't')).status, 'live')
+  })
+
+  test('one whose time has run out no longer blocks', async () => {
+    const a = await store.createSession({ ...NONE })
+    await store.beginSession(a.id, 't')
+    const cur = await store.getSession(a.id)
+    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [
+      JSON.stringify({ ...cur, startedAt: new Date(Date.now() - 40 * 60_000).toISOString(), lastSeenAt: new Date(Date.now() - 30 * 60_000).toISOString() }),
+      a.id,
+    ])
+    assert.equal(await store.activeInterview(), null)
+    const after = await store.getSession(a.id)
+    assert.equal(after.status, 'ended')
+    assert.equal(after.endReason, 'time_up')
+  })
+
+  test('one you stepped away from stays in progress while its time lasts', async () => {
+    const a = await store.createSession({ ...NONE })
+    await store.beginSession(a.id, 't')
+    const cur = await store.getSession(a.id)
+    await sql.run('UPDATE interview_sessions SET data = ? WHERE id = ?', [
+      JSON.stringify({ ...cur, startedAt: new Date(Date.now() - 8 * 60_000).toISOString(), lastSeenAt: new Date(Date.now() - 6 * 60_000).toISOString() }),
+      a.id,
+    ])
+    assert.equal((await store.activeInterview())?.id, a.id)
+  })
+
+  test('ending a set-up that never started closes it as abandoned', async () => {
+    const s = await store.createSession({ ...NONE })
+    const r = await store.endSession(s.id)
+    assert.equal(r.status, 'abandoned')
+  })
+})
+
+describe('a shared screen', () => {
+  test('a snapshot is checked: an image type and base64, within the size limit', () => {
+    assert.deepEqual(iv.cleanScreen({ type: 'image/jpeg', data: 'QUJD' }), { type: 'image/jpeg', data: 'QUJD' })
+    assert.equal(iv.cleanScreen({ type: 'text/html', data: 'QUJD' }), undefined)
+    assert.equal(iv.cleanScreen({ type: 'image/png', data: '<script>' }), undefined)
+    assert.equal(iv.cleanScreen({ type: 'image/png', data: 'A'.repeat(iv.MAX_SCREEN_BASE64 + 4) }), undefined)
+    assert.equal(iv.cleanScreen('nope'), undefined)
+  })
+
+  test('the interviewer is told a snapshot comes with this answer, and the transcript remembers it', () => {
+    const s = base({
+      status: 'live',
+      messages: [{ role: 'interviewer', text: 'Q', at: at(1) }, { role: 'candidate', text: 'Here is my diagram', at: at(2), screen: true }],
+    })
+    assert.match(iv.nextTurnPrompt(s, new Date(T0 + 3 * 60_000)), /snapshot of it is attached/)
+    assert.match(iv.interviewerPrompt(s, new Date(T0 + 3 * 60_000)), /sharing their screen/)
+    const plain = base({ status: 'live', messages: [{ role: 'interviewer', text: 'Q', at: at(1) }, { role: 'candidate', text: 'A', at: at(2) }] })
+    assert.doesNotMatch(iv.nextTurnPrompt(plain, new Date(T0 + 3 * 60_000)), /snapshot/)
+  })
+
+  test('the board must read like a printed problem sheet', () => {
+    assert.match(iv.interviewerSystem(base()), /never your working/)
+  })
+})
+
+describe('the integrity log', () => {
+  beforeEach(endLeftovers)
+  const W = { from: T0, to: T0 + 30 * 60_000 }
+  const ev = (over: Record<string, unknown> = {}) => ({ id: `e-${Math.random().toString(36).slice(2, 12)}`, type: 'browser.focus_lost', at: at(5), ms: 4000, ...over })
+
+  test('a batch is checked event by event: known types, inside the interview, codes not text', () => {
+    const out = ig.cleanEvents([
+      ev(),
+      ev({ type: 'made.up' }),
+      ev({ type: 'session.telemetry_stopped' }), // the server's own
+      ev({ at: at(-10) }), // before it started
+      ev({ id: 'x' }), // id too short
+      ev({ type: 'clipboard.paste_blocked', ms: undefined, details: { where: 'answer', chars: 120, text: 'my secret answer', 'Bad Key': 1 } }),
+      ev({ ms: 99 * 3600_000 }),
+    ], W)
+    assert.equal(out.length, 3)
+    assert.deepEqual(out[1].details, { where: 'answer', chars: 120 }, 'free text in details is dropped')
+    assert.equal(out[2].ms, 6 * 3600_000, 'durations are capped')
+    assert.equal(ig.cleanEvents('nope', W).length, 0)
+    assert.equal(ig.cleanEvents(Array.from({ length: 80 }, () => ev()), W).length, ig.MAX_BATCH)
+  })
+
+  test('severity comes from the type and how long it lasted, never from the browser', () => {
+    assert.equal(ig.severityOf('browser.focus_lost', 2000), 'warning')
+    assert.equal(ig.severityOf('browser.focus_lost', 8000), 'suspicious')
+    assert.equal(ig.severityOf('browser.focus_lost', 90_000), 'critical')
+    assert.equal(ig.severityOf('camera.multiple_faces', 3000), 'suspicious')
+    assert.equal(ig.severityOf('camera.multiple_faces', 12_000), 'critical')
+    assert.equal(ig.severityOf('clipboard.paste_blocked'), 'suspicious')
+  })
+
+  test('stored for the tab that holds the interview, once per event id, and only while it runs', async () => {
+    const s = await store.createSession({ ...NONE })
+    const live = await store.beginSession(s.id, 'tab-1')
+    const batch = [{ id: 'evt-aaaaaaaa', type: 'clipboard.paste_blocked', at: new Date().toISOString(), details: { where: 'answer', chars: 40 } }]
+    assert.deepEqual(await events.recordBrowserEvents(live, 'tab-1', batch), { accepted: 1 })
+    await events.recordBrowserEvents(live, 'tab-1', batch) // sent again after a network retry
+    await assert.rejects(events.recordBrowserEvents(live, 'tab-2', batch), (e: Error & { code?: string }) => e.code === 'other_tab')
+    const log = await events.eventsOf(s.id)
+    assert.equal(log.filter((e) => e.id === 'evt-aaaaaaaa').length, 1, 'a re-sent batch is ignored')
+    assert.equal(log[0].severity, 'suspicious')
+    assert.equal(log[0].source, 'browser')
+    // Other users never see it.
+    await runAs(2, async () => assert.equal((await events.eventsOf(s.id)).length, 0))
+    // Long after it ended, nothing more is taken.
+    const ended = { ...(await store.endSession(s.id)), endedAt: new Date(Date.now() - 10 * 60_000).toISOString() }
+    await assert.rejects(events.recordBrowserEvents(ended, 'tab-1', [{ ...batch[0], id: 'evt-bbbbbbbb' }]), (e: Error & { code?: string }) => e.code === 'ended')
+  })
+
+  const logged = (type: string, min: number, ms?: number) => ({
+    id: `${type}-${min}`, type: type as import('../lib/interviews/integrity.ts').EventType, at: at(min), ...(ms != null ? { ms } : {}),
+    category: type.split('.')[0] as import('../lib/interviews/integrity.ts').Category,
+    severity: ig.severityOf(type as import('../lib/interviews/integrity.ts').EventType, ms ?? 0), source: 'browser' as const,
+  })
+
+  test('one glance or one tab switch is low risk', () => {
+    assert.equal(ig.integrityOf([]).band, 'low')
+    const r = ig.integrityOf([logged('browser.focus_lost', 3, 2500), logged('browser.context_menu', 9)])
+    assert.equal(r.band, 'low')
+    assert.ok(r.score < 20)
+    assert.equal(ig.integrityOf([logged('gaze.looking_away', 4, 5000)]).score, 0, 'under the minimum, a look away counts for nothing')
+  })
+
+  test('one noisy category cannot reach high on its own', () => {
+    const many = Array.from({ length: 20 }, (_, i) => logged('clipboard.paste_blocked', i))
+    const r = ig.integrityOf(many)
+    assert.equal(r.byCategory.clipboard, ig.CATEGORY_CAP)
+    assert.equal(r.band, 'medium')
+  })
+
+  test('issues from different categories at the same moment add up faster', () => {
+    const apart = ig.integrityOf([logged('clipboard.paste_blocked', 2), logged('browser.focus_lost', 20, 20_000)])
+    const together = ig.integrityOf([logged('clipboard.paste_blocked', 2), logged('browser.focus_lost', 2.5, 20_000)])
+    assert.ok(together.score > apart.score)
+  })
+
+  test('any critical observation means a person should look, whatever the score', () => {
+    const r = ig.integrityOf([logged('camera.multiple_faces', 7, 15_000)])
+    assert.equal(r.band, 'review')
+    assert.equal(r.critical.length, 1)
+  })
+
+  test('the report reads the log back with its score', async () => {
+    const s = await store.createSession({ ...NONE })
+    await store.beginSession(s.id, 't')
+    await events.addServerEvent(s.id, 'session.telemetry_stopped', new Date())
+    const r = await events.integrityReport(s.id)
+    assert.equal(r.events.length, 1)
+    assert.equal(r.summary.band, 'review')
+  })
+
+  test('shortcut codes are names, never text', () => {
+    assert.equal(ig.shortcutCode({ key: 'V', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }), 'ctrl+v')
+    assert.equal(ig.shortcutCode({ key: 'F12', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), 'f12')
   })
 })

@@ -350,6 +350,8 @@ export interface StreamRequest extends LlmRequest {
    * and only `next` (what's new) is sent when it has seen `history - 1` messages.
    */
   live?: { key: string; history: number; next: string }
+  /** An image sent with this message (a shared-screen snapshot). Never logged. */
+  image?: { type: string; data: string }
 }
 
 /**
@@ -404,6 +406,7 @@ export async function* streamText(req: StreamRequest): AsyncGenerator<string, st
       history: live.history,
       full: req.prompt,
       next: live.next,
+      image: req.image,
       timeoutMs: ai.timeout_s * 1000,
     })
     if (!req.live) closeCli(live.key)

@@ -6,12 +6,12 @@
  *           while scoring, `worker` says whether the background worker that
  *           writes it is running
  *   PATCH   { action: 'begin', tab, takeover? }   join or rejoin from this tab (starts the clock)
- *           { action: 'heartbeat', tab }          still in the room
- *           { action: 'pause' | 'resume', tab }   stop or restart the clock
- *           { action: 'fullscreen_exit' }         the candidate left full screen
- *   DELETE  remove it
+ *           { action: 'heartbeat', tab, mon }     still in the room (mon: the room's monitor is running)
+ *           { action: 'end' }                     end it without the debrief (from any tab)
+ *
+ * Interviews can't be deleted: the integrity log has to survive them.
  */
-import { beginSession, deleteSession, expireStuckScoring, getSession, heartbeat, noteFullscreenExit, pauseSession, resumeSession } from '@/lib/interviews/store'
+import { beginSession, endSession, expireStuckScoring, getSession, heartbeat } from '@/lib/interviews/store'
 import type { Session } from '@/lib/interviews'
 import { asString, detail, handler, json, readJson } from '@/lib/server/http'
 
@@ -33,16 +33,12 @@ export const PATCH = handler(async (req: Request, ctx: Ctx) => {
   const id = (await ctx.params).id
   const b = await readJson(req)
   const tab = asString(b.tab).slice(0, 64)
-  if (b.action === 'fullscreen_exit') return json(withClock(await noteFullscreenExit(id)))
+  if (b.action === 'end') return json(withClock(await endSession(id)))
   if (!tab) return detail('Missing tab id.', 400)
   if (b.action === 'begin') return json(withClock(await beginSession(id, tab, b.takeover === true)))
-  if (b.action === 'heartbeat') return json(withClock(await heartbeat(id, tab)))
-  if (b.action === 'pause') return json(withClock(await pauseSession(id, tab)))
-  if (b.action === 'resume') return json(withClock(await resumeSession(id, tab)))
+  if (b.action === 'heartbeat') {
+    const mon = b.mon && typeof b.mon === 'object' ? { sent: Math.max(0, Math.round(Number((b.mon as { sent?: unknown }).sent) || 0)) } : null
+    return json(withClock(await heartbeat(id, tab, mon)))
+  }
   return detail('Unknown action.', 400)
-})
-
-export const DELETE = handler(async (_req: Request, ctx: Ctx) => {
-  await deleteSession((await ctx.params).id)
-  return json({ ok: true })
 })

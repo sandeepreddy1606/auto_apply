@@ -347,3 +347,71 @@ export const UserIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M4.5 20c.8-3.8 3.8-6 7.5-6s6.7 2.2 7.5 6" />
   </svg>
 )
+
+export const MicOffIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M15 10.5V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.7 2.9" />
+    <line x1="12" y1="17.5" x2="12" y2="21" />
+    <line x1="4" y1="4" x2="20" y2="20" />
+  </svg>
+)
+
+export const CameraOffIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M9 6.5h4a2.5 2.5 0 0 1 2.5 2.5v2.5L21 7.5v9l-2.2-1.2M15.5 15.5v-.5M13 17.5H5.5A2.5 2.5 0 0 1 3 15V9a2.5 2.5 0 0 1 2-2.45" />
+    <line x1="3.5" y1="3.5" x2="20.5" y2="20.5" />
+  </svg>
+)
+
+export const ShareScreenIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="4" width="18" height="12.5" rx="2.5" />
+    <path d="M8.5 20h7M12 16.5V20" />
+    <path d="M12 13V7.5M9.5 10l2.5-2.5 2.5 2.5" />
+  </svg>
+)
+
+export const BulbIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M9 17.5h6M10 20.5h4" />
+    <path d="M12 3.5a5.5 5.5 0 0 0-3.4 9.8c.6.5.9 1.2.9 2v.2h5v-.2c0-.8.3-1.5.9-2A5.5 5.5 0 0 0 12 3.5z" />
+  </svg>
+)
+
+export const DotsIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="5.5" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="18.5" r="1.3" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+export const PauseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="6.5" y="5" width="3.5" height="14" rx="1" />
+    <rect x="14" y="5" width="3.5" height="14" rx="1" />
+  </svg>
+)
+
+export const PhoneOffIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M3.2 13.6c-.5-.5-.5-1.4.1-1.9C5.6 9.6 8.7 8.5 12 8.5s6.4 1.1 8.7 3.2c.6.5.6 1.4.1 1.9l-1.6 1.6c-.4.4-1.1.5-1.6.2l-2-1.2a1.2 1.2 0 0 1-.6-1.1v-1.6a12 12 0 0 0-6 0v1.6c0 .5-.2.9-.6 1.1l-2 1.2c-.5.3-1.2.2-1.6-.2z" />
+  </svg>
+)
+
+export const HomeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M3.5 11 12 4l8.5 7" />
+    <path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5.5h4V20h3.5a1 1 0 0 0 1-1V9.5" />
+  </svg>
+)
+
+export const FaceIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+    <circle cx="9.5" cy="10.5" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="14.5" cy="10.5" r=".9" fill="currentColor" stroke="none" />
+    <path d="M9.5 14.5c1.4 1.2 3.6 1.2 5 0" />
+  </svg>
+)

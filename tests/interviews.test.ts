@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import {
-  againInput, answerText, clockOnJoin, dailyLimit, stageOf, STAGES, startedToday, transcriptMarkdown,
+  againInput, answerText, dailyLimit, stageOf, STAGES, startedToday, transcriptMarkdown,
   cleanVoice, countFillers, feedbackSchema, interviewerPrompt, interviewerSystem, KINDS, lessonCatalog, newSession, nextTurnPrompt, normalizeSessions,
   parseNewSession, progressOf, splitCode, summaryOf, SURPRISE, topicsFor, validateFeedback, validateTurn, voiceSummary,
 } from '@/lib/interviews'
@@ -269,25 +269,6 @@ describe('the flow of a round', () => {
     const untagged = new TurnReader()
     untagged.feed('Sure, go ahead.<stage>code</stage>')
     assert.equal(untagged.finish().message, 'Sure, go ahead.')
-  })
-
-  test('the clock starts on joining and does not count a break', () => {
-    const fresh = session()
-    const join = new Date('2026-11-28T10:07:00.000Z')
-    assert.equal(clockOnJoin(fresh, join), join.toISOString(), 'no answers yet: starts now')
-    const answered = session({
-      startedAt: '2026-11-28T10:00:00.000Z',
-      messages: [
-        { role: 'interviewer', text: 'Q', at: '2026-11-28T10:00:10.000Z' },
-        { role: 'candidate', text: 'A', at: '2026-11-28T10:12:00.000Z' },
-        { role: 'interviewer', text: 'Q2', at: '2026-11-28T10:12:05.000Z' },
-      ],
-    })
-    // A refresh a minute later keeps running.
-    assert.equal(clockOnJoin(answered, new Date('2026-11-28T10:13:00.000Z')), answered.startedAt)
-    // Back after an hour: 12 min 5 s were used, so the clock resumes from there.
-    const back = new Date('2026-11-28T11:20:00.000Z')
-    assert.equal(back.getTime() - new Date(clockOnJoin(answered, back)).getTime(), (12 * 60 + 5) * 1000)
   })
 
   test('daily limits: unlimited on one machine, 10 hosted, overridable', () => {

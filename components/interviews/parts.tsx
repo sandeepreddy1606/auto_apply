@@ -69,7 +69,7 @@ export function KindCard({ kind, onClick, disabled }: { kind: InterviewKind; onC
 }
 
 const STATUS_TONE: Record<SessionStatus, string> = {
-  ready: 'idle', live: 'live', ended: 'wait', scoring: 'wait', completed: 'good', failed: 'bad', expired: 'bad', abandoned: 'idle',
+  ready: 'idle', live: 'now', ended: 'wait', scoring: 'wait', completed: 'good', failed: 'bad', expired: 'bad', abandoned: 'idle',
 }
 
 export const StatusBadge = ({ status }: { status: SessionStatus }) => (

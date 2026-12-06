@@ -10,11 +10,11 @@
  * `idleMs`, so the room never waits forever on a stalled reply.
  */
 import { signalUnauthorized } from '@/lib/api'
-import type { Session, VoiceStats } from '@/lib/interviews'
+import type { ScreenShot, Session, VoiceStats } from '@/lib/interviews'
 
 export type TurnBody =
   | { opening: true }
-  | { text: string; hint: boolean; code?: string; run?: string; voice?: VoiceStats | null; final?: boolean }
+  | { text: string; hint: boolean; code?: string; run?: string; voice?: VoiceStats | null; final?: boolean; screen?: ScreenShot }
 
 /** A session as the API returns it: with the server's clock. */
 export type LiveSession = Session & { serverNow: string; /** While scoring: is the worker that writes the debrief running? */ worker?: 'ok' | 'down' }

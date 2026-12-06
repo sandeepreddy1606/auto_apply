@@ -14,8 +14,8 @@ const lc = (id: string, title: string, level: Level, hint?: string): Problem => 
 
 export const DSA: Course = {
   slug: 'dsa',
-  title: 'Data Structures & Algorithms',
-  short: 'DSA',
+  title: 'Interview Patterns (Python)',
+  short: 'Patterns',
   tagline: 'Learn the 20 patterns behind most coding interview questions.',
   description:
     'Most interview problems are one of about twenty patterns in disguise. Each lesson teaches one: how to spot it, a template you can write from memory, its cost, the mistakes people make, and a short ladder of free problems from easy to hard. Work through it in order. Later modules build on earlier ones.',

@@ -6,3 +6,6 @@ data/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Copied from node_modules at build (scripts/vision-assets.mjs)
+public/mediapipe/wasm/

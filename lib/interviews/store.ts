@@ -31,12 +31,13 @@ import { enqueue, kvGet, kvSet } from '@/lib/tasks/queue'
 import type { FactBank } from '@/lib/types'
 
 import {
-  answerText, cannotPause, clockOnJoin, dailyLimit, deadlineOf, MAX_PAUSE_MS, pausedMs, resumedStart, scoringStuck, feedbackPrompt, feedbackSchema, feedbackSystem, interviewerPrompt, interviewerSystem,
+  answerText, dailyLimit, HEARTBEAT_MS, deadlineOf, MAX_PAUSE_MS, pausedMs, resumedStart, scoringStuck, feedbackPrompt, feedbackSchema, feedbackSystem, interviewerPrompt, interviewerSystem,
   KINDS, MAX_TURNS, newSession, nextTurnPrompt, normalizeSessions, NEEDS_RESUME, PRESENCE_GAP_MS, STAGES, statusOf, summaryOf, sweepTo,
   timeState, validateFeedback,
 } from '@/lib/interviews'
-import type { EndReason, HistoryQuery, NewSessionInput, Session, SessionContext, SessionStatus, SessionSummary, Turn, VoiceStats, Message } from '@/lib/interviews'
+import type { EndReason, HistoryQuery, NewSessionInput, ScreenShot, Session, SessionContext, SessionStatus, SessionSummary, Turn, VoiceStats, Message } from '@/lib/interviews'
 
+import { addServerEvent } from './events'
 import { resumeText } from './resumes'
 import { TurnReader } from './turn-stream'
 
@@ -97,12 +98,6 @@ export async function getSession(id: string): Promise<Session> {
   const s = r ? fromRow(r) : null
   if (!s) throw new HttpError(404, 'No interview with this id.', 'not_found')
   return s
-}
-
-export async function deleteSession(id: string): Promise<void> {
-  await ensureImported()
-  await sql.run('DELETE FROM interview_sessions WHERE id = ? AND user_id = ?', [id, currentUserId()])
-  closeLive(id)
 }
 
 /** One change to one interview at a time (in this process): re-read, edit, save. */
@@ -272,9 +267,39 @@ async function checkDailyLimit(): Promise<void> {
   }
 }
 
+/**
+ * The interview in progress (live), other than `except`, if any. One whose
+ * time has run out, or that housekeeping would close, is ended on the way, so
+ * it never blocks a new one. (Time away counts, so the clock tells.)
+ */
+export async function activeInterview(except = ''): Promise<Session | null> {
+  await ensureImported()
+  const rows = await sql.all("SELECT * FROM interview_sessions WHERE user_id = ? AND status = 'live' AND id <> ? ORDER BY started_at DESC", [currentUserId(), except])
+  const now = Date.now()
+  for (const r of rows) {
+    const s = fromRow(r)
+    if (!s || statusOf(s) !== 'live') continue
+    const swept = sweepTo(s, now)
+    if (swept || timeState(s, now) === 'over') {
+      await change(s.id, (cur) => {
+        if (statusOf(cur) !== 'live') return cur
+        return swept ? { ...cur, status: swept.status, endReason: swept.reason, endedAt: cur.endedAt ?? new Date(now).toISOString() } : endedNow(cur, 'time_up', now)
+      })
+      closeLive(s.id)
+      continue
+    }
+    return s
+  }
+  return null
+}
+
+const inProgress = () =>
+  new HttpError(409, 'You have an interview in progress. Rejoin it or end it before starting another.', 'in_progress')
+
 /** Set up an interview (status ready). No AI call; the opening is prepared during the device check. */
 export async function createSession(input: NewSessionInput): Promise<Session> {
   await ensureImported()
+  if (await activeInterview()) throw inProgress()
   await checkDailyLimit()
   const s = newSession(input, crypto.randomUUID(), new Date().toISOString(), await contextFor(input))
   await writeRow(s)
@@ -288,67 +313,88 @@ const heldElsewhere = (s: Session, tab: string, now: number) =>
   Boolean(s.lease && s.lease !== tab && s.lastSeenAt && now - Date.parse(s.lastSeenAt) < PRESENCE_GAP_MS)
 
 /**
- * Join (or rejoin) the interview from this tab. Starts the clock on the first
- * join, doesn't count time spent away on a rejoin, and gives this tab the
- * lease. `takeover` moves it here from another tab.
+ * Join (or rejoin) the interview from this tab. The clock starts on the first
+ * join and never stops after that: time away from the room counts, and is
+ * recorded. The tab gets the lease; `takeover` moves it here from another tab.
  */
 export async function beginSession(id: string, tab: string, takeover = false): Promise<Session> {
   const now = Date.now()
-  const first = statusOf(await getSession(id)) === 'ready'
+  const before = await getSession(id)
+  const first = statusOf(before) === 'ready'
+  if (await activeInterview(id)) throw inProgress()
   if (first) await checkDailyLimit()
-  return change(id, (s) => {
+  const s = await change(id, (s) => {
     const st = statusOf(s)
     if (st !== 'ready' && st !== 'live') return s
     if (!takeover && heldElsewhere(s, tab, now)) throw otherTab()
-    const startedAt = st === 'ready' ? new Date(now).toISOString() : clockOnJoin(s, new Date(now))
+    const startedAt = st === 'ready' ? new Date(now).toISOString() : s.startedAt
     return { ...s, status: 'live', startedAt, lease: tab, lastSeenAt: new Date(now).toISOString() }
   })
+  if (!first && statusOf(before) === 'live') {
+    const seen = Date.parse(before.lastSeenAt ?? before.startedAt)
+    if (Number.isFinite(seen) && now - seen >= PRESENCE_GAP_MS) await addServerEvent(id, 'session.left_room', new Date(seen), { ms: now - seen })
+    if (before.lease && before.lease !== tab) await addServerEvent(id, 'session.tab_takeover', new Date(now))
+  }
+  return s
 }
 
-/** "Still here": keeps the clock honest after a disconnect, and ends a session whose time ran out. */
-export async function heartbeat(id: string, tab: string): Promise<Session> {
+/** What the room's monitor reports with each heartbeat. */
+export interface MonitorBeat { sent: number }
+
+/**
+ * "Still here": ends a session whose time ran out, records a gap in contact,
+ * and notices when the room stops reporting its monitoring (a heartbeat
+ * without the monitor's beat, twice in a row) — once per interview.
+ */
+export async function heartbeat(id: string, tab: string, mon: MonitorBeat | null = null): Promise<Session> {
   const now = Date.now()
+  let gap = 0
+  let quiet = false
   const s = await change(id, (s) => {
     if (statusOf(s) !== 'live') return s
     if (s.lease && s.lease !== tab) throw otherTab()
     if (timeState(s, now) === 'over') return endedNow(s, 'time_up', now)
-    // A pause ends by itself after its limit.
-    if (s.pausedAt && now - Date.parse(s.pausedAt) >= MAX_PAUSE_MS) return { ...unpaused(s, now), lastSeenAt: new Date(now).toISOString() }
-    return { ...s, lastSeenAt: new Date(now).toISOString() }
+    const seen = Date.parse(s.lastSeenAt ?? s.startedAt)
+    if (Number.isFinite(seen) && now - seen > HEARTBEAT_MS * 2 + 10_000) gap = now - seen
+    const integrity = { ...s.integrity }
+    if (mon) integrity.noMonitor = 0
+    else {
+      integrity.noMonitor = (integrity.noMonitor ?? 0) + 1
+      if (integrity.noMonitor >= 2 && !integrity.telemetryFlagged) {
+        integrity.telemetryFlagged = true
+        quiet = true
+      }
+    }
+    return { ...s, lastSeenAt: new Date(now).toISOString(), integrity }
   })
+  if (gap) await addServerEvent(id, 'network.heartbeat_gap', new Date(now - gap), { ms: gap })
+  if (quiet) await addServerEvent(id, 'session.telemetry_stopped', new Date(now))
   if (statusOf(s) !== 'live') closeLive(id)
   return s
 }
 
-/** The session with its pause over: the clock moves forward by the paused time. */
+/** The session with any old pause closed (pausing is no longer possible; old sessions may have one open). */
 const unpaused = (s: Session, now: number): Session => (s.pausedAt ? { ...s, startedAt: resumedStart(s, now), pausedAt: undefined } : s)
 
 const endedNow = (s: Session, reason: EndReason, now = Date.now()): Session => ({
   ...unpaused(s, now), status: 'ended', endReason: reason, done: true, endedAt: s.endedAt ?? new Date(now).toISOString(), lastSeenAt: new Date(now).toISOString(),
 })
 
-/** Pause: the clock stops (up to MAX_PAUSE_MS, MAX_PAUSES times per interview). */
-export async function pauseSession(id: string, tab: string): Promise<Session> {
-  if (inFlight.has(lockKey(id))) throw new HttpError(409, 'Wait for the interviewer to finish, then pause.', 'busy')
-  return change(id, (s) => {
-    if (s.lease && s.lease !== tab) throw otherTab()
-    const why = cannotPause(s, Date.now())
-    if (why) throw new HttpError(409, why, 'cannot_pause')
-    return { ...s, pausedAt: new Date().toISOString(), pauses: (s.pauses ?? 0) + 1 }
+/**
+ * End an interview in progress without asking for the debrief (from the
+ * "interview in progress" notice, in any tab). The debrief can be asked for
+ * afterwards. A set-up that never started is closed as abandoned.
+ */
+export async function endSession(id: string): Promise<Session> {
+  if (inFlight.has(lockKey(id))) throw new HttpError(409, 'The interviewer is still answering. Try again in a moment.', 'busy')
+  const s = await change(id, (s) => {
+    const st = statusOf(s)
+    if (st === 'live') return endedNow(s, 'user_ended')
+    if (st === 'ready') return { ...s, status: 'abandoned', endReason: 'abandoned', endedAt: new Date().toISOString() }
+    return s
   })
-}
-
-/** Resume after a pause: the paused time isn't counted. */
-export async function resumeSession(id: string, tab: string): Promise<Session> {
-  return change(id, (s) => {
-    if (s.lease && s.lease !== tab) throw otherTab()
-    return { ...unpaused(s, Date.now()), lastSeenAt: new Date().toISOString() }
-  })
-}
-
-/** The candidate left full screen during the interview. */
-export async function noteFullscreenExit(id: string): Promise<Session> {
-  return change(id, (s) => (statusOf(s) === 'live' ? { ...s, integrity: { fullscreenExits: (s.integrity?.fullscreenExits ?? 0) + 1 } } : s))
+  closeLive(id)
+  return s
 }
 
 function closeLive(id: string): void {
@@ -382,6 +428,8 @@ export interface Answer {
   voice?: VoiceStats
   /** The room's clock ran out: whatever was said is the last answer; close the interview. */
   final?: boolean
+  /** A snapshot of their shared screen, for the interviewer to look at (not stored). */
+  screen?: ScreenShot
 }
 
 export interface TurnMeta {
@@ -428,7 +476,10 @@ export async function* streamTurn(id: string, a: Answer | null, meta: TurnMeta):
     const answer = answerText(a)
     if (!a.hint && !answer && !a.final) throw new HttpError(400, 'Say or write an answer first.', 'empty')
     if (a.hint || answer) {
-      draft.messages.push({ role: 'candidate', text: a.hint ? '' : answer, at: new Date(now).toISOString(), ...(a.hint ? { hint: true } : {}), ...(a.voice && !a.hint ? { voice: a.voice } : {}) })
+      draft.messages.push({
+        role: 'candidate', text: a.hint ? '' : answer, at: new Date(now).toISOString(),
+        ...(a.hint ? { hint: true } : {}), ...(a.voice && !a.hint ? { voice: a.voice } : {}), ...(a.screen && !a.hint ? { screen: true } : {}),
+      })
     }
   }
 
@@ -436,13 +487,13 @@ export async function* streamTurn(id: string, a: Answer | null, meta: TurnMeta):
   if (inFlight.has(key)) throw new HttpError(409, 'The interviewer is still answering your last message.', 'busy')
   inFlight.add(key)
   try {
-    return yield* runTurn(s, draft, closing, a ? meta.turnId : '')
+    return yield* runTurn(s, draft, closing, a ? meta.turnId : '', a && !a.hint ? a.screen : undefined)
   } finally {
     inFlight.delete(key)
   }
 }
 
-async function* runTurn(s: Session, draft: Session, closing: boolean, turnId: string): AsyncGenerator<TurnEvent, Session> {
+async function* runTurn(s: Session, draft: Session, closing: boolean, turnId: string, screen?: ScreenShot): AsyncGenerator<TurnEvent, Session> {
   const now = new Date()
   const reader = new TurnReader()
   try {
@@ -452,6 +503,7 @@ async function* runTurn(s: Session, draft: Session, closing: boolean, turnId: st
       prompt: interviewerPrompt(draft, now, closing),
       schema: {},
       live: { key: `interview:${s.id}`, history: draft.messages.length, next: nextTurnPrompt(draft, now, closing) },
+      ...(screen ? { image: screen } : {}),
     })
     for await (const chunk of stream) for (const say of reader.feed(chunk)) yield { say }
   } catch (e) {

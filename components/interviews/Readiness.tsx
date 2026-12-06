@@ -26,9 +26,10 @@ import { prepareOpening } from '@/components/interviews/live'
 import type { LiveSession, Opener } from '@/components/interviews/live'
 import { fmtClock, KIND_ICON } from '@/components/interviews/parts'
 import { useMic, useMicLevel, useOnline } from '@/components/interviews/useDevices'
+import { useVision } from '@/components/interviews/integrity/useVision'
 import { useVoiceIn, useVoiceOut } from '@/components/interviews/useSpeech'
 import {
-  AlertIcon, ArrowRightIcon, CameraIcon, CaptionsIcon, CheckIcon, ChevronLeft, ExpandIcon, GlobeIcon, MicIcon, SpeakerIcon, UserIcon, WifiIcon, XIcon,
+  AlertIcon, ArrowRightIcon, CameraIcon, CaptionsIcon, CheckIcon, ChevronLeft, ExpandIcon, FaceIcon, GlobeIcon, MicIcon, MonitorIcon, SpeakerIcon, UserIcon, WifiIcon, XIcon,
 } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { INTERVIEWER_NAMES, KINDS, LEVELS, STAGES, STYLES } from '@/lib/interviews'
@@ -49,6 +50,9 @@ export function useFullscreen() {
   const enter = useCallback(async () => {
     try {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      // Chrome and Edge: Esc stays inside the interview (holding it still leaves full screen).
+      const kb = (navigator as Navigator & { keyboard?: { lock?: (keys: string[]) => Promise<void> } }).keyboard
+      void kb?.lock?.(['Escape']).catch(() => {})
       return true
     } catch {
       return false
@@ -74,13 +78,16 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
   const out = useVoiceOut()
   const heard = useVoiceIn()
   const mic = useMic()
-  const level = useMicLevel(voice ? mic.stream : null)
+  const level = useMicLevel(mic.stream)
   const online = useOnline()
   const fs = useFullscreen()
   const [heardYou, setHeardYou] = useState(false)
   const [typed, setTyped] = useState(false)
   const [speaker, setSpeaker] = useState<'untested' | 'playing' | 'played'>('untested')
-  const [camOn, setCamOn] = useState(voice)
+  const camOn = true
+  const [camTry, setCamTry] = useState(0)
+  const [consent, setConsent] = useState(false)
+  const [screens, setScreens] = useState<'one' | 'many' | 'unknown'>('unknown')
   const [camError, setCamError] = useState<string | null>(null)
   const [camLabel, setCamLabel] = useState('')
   const [pause, setPause] = useState<PauseKey>('normal')
@@ -88,6 +95,7 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
   const [fsError, setFsError] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
   const cam = useRef<MediaStream | null>(null)
+  const vision = useVision(videoRef, { on: camOn && !camError && Boolean(camLabel), report: false })
   const name = INTERVIEWER_NAMES[s.style ?? 'balanced']
   const Icon = KIND_ICON[s.kind]
   const micLabel = deviceName(mic.stream?.getAudioTracks()[0]?.label)
@@ -138,11 +146,6 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
   // Camera preview: shown to you only, never recorded or sent.
   useEffect(() => {
     let cancelled = false
-    if (!camOn) {
-      cam.current?.getTracks().forEach((t) => t.stop())
-      cam.current = null
-      return
-    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamError('This browser can’t show your camera.')
       return
@@ -156,14 +159,21 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
         setCamLabel(deviceName(st.getVideoTracks()[0]?.label))
         if (videoRef.current) videoRef.current.srcObject = st
       })
-      .catch(() => {
-        setCamError('Camera is blocked or in use by another app.')
-        setCamOn(false)
-      })
+      .catch(() => setCamError('Camera is blocked or in use by another app.'))
     return () => {
       cancelled = true
     }
-  }, [camOn])
+  }, [camTry])
+
+  // Screens: Chrome and Edge can tell whether more than one is connected; elsewhere it's not accessible.
+  useEffect(() => {
+    const scr = window.screen as Screen & EventTarget & { isExtended?: boolean }
+    if (typeof scr.isExtended !== 'boolean') return
+    const sync = () => setScreens(scr.isExtended ? 'many' : 'one')
+    sync()
+    scr.addEventListener('change', sync)
+    return () => scr.removeEventListener('change', sync)
+  }, [])
   useEffect(() => () => cam.current?.getTracks().forEach((t) => t.stop()), [])
 
   const speakerTest = async () => {
@@ -185,10 +195,19 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
   const micState: CheckState = mic.state === 'checking' ? 'wait' : mic.state === 'ok' ? 'ok' : 'bad'
   const sttState: CheckState = heard.supported ? 'ok' : 'bad'
   const spkState: CheckState = !out.supported ? 'warn' : speaker === 'played' ? 'ok' : 'wait'
-  const camState: CheckState = camOn && !camError ? 'ok' : 'warn'
+  const camState: CheckState = camError ? 'bad' : cam.current || camLabel ? 'ok' : 'wait'
+  const scrState: CheckState = screens === 'many' ? 'bad' : 'ok'
+  // The face check can't run in every browser; then it isn't required here (and is noted in the report).
+  const faceState: CheckState = vision.status === 'unavailable' ? 'warn'
+    : camState !== 'ok' || vision.status === 'loading' || vision.faces === null ? 'wait'
+      : !vision.dark && vision.faces === 'one' ? 'ok' : 'warn'
+  const consentState: CheckState = consent ? 'ok' : 'warn'
 
   const speaking = voice && !typed
-  const required: CheckState[] = [browserOk ? 'ok' : 'bad', netState, ivState, fsState, ...(speaking ? [micState, sttState] : [])]
+  const required: CheckState[] = [
+    browserOk ? 'ok' : 'bad', netState, ivState, fsState, micState, camState, scrState, consentState,
+    ...(vision.status === 'unavailable' ? [] : [faceState]), ...(speaking ? [sttState] : []),
+  ]
   const passed = required.filter((x) => x === 'ok').length
   const ready = passed === required.length && online
   const voiceTrouble = voice && (micState === 'bad' || sttState === 'bad')
@@ -214,11 +233,11 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
             <span className="ivc-track" aria-hidden="true"><i style={{ width: `${(passed / required.length) * 100}%` }} /></span>
           </div>
 
-          {voice && (
+          {(
             <section className="ivc-group" aria-labelledby="g-av">
               <h2 id="g-av" className="ivc-group-h">Audio and video</h2>
               <ul className="ivc-list">
-                {speaking && (
+                {(
                   <Row icon={MicIcon} label="Microphone" state={micState}
                     word={micState === 'wait' ? 'Waiting for permission' : micState === 'bad' ? (mic.state === 'blocked' ? 'Blocked' : 'Not found') : undefined}
                     detail={
@@ -233,27 +252,40 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
                 )}
                 {speaking && (
                   <Row icon={CaptionsIcon} label="Speech to text" state={sttState} word={sttState === 'bad' ? 'Not supported' : undefined}
-                    detail={heard.supported ? 'Your answers are written down as you speak.' : 'This browser can’t turn speech into text. Use Chrome, Edge or Safari, or type your answers.'} />
+                    detail={heard.supported ? <>Written down as you speak, and sent after a pause (or press <kbd>Space</kbd>).</> : 'This browser can’t turn speech into text. Use Chrome, Edge or Safari, or type your answers.'}
+                    action={heard.supported ? (
+                      <div className="ivs-seg ivc-seg" role="radiogroup" aria-label="Send my answer after a pause of">
+                        {(Object.keys(PAUSES) as PauseKey[]).map((k) => (
+                          <button key={k} role="radio" aria-checked={pause === k} className={pause === k ? 'on' : ''} onClick={() => { setPause(k); prefs.set('interview-pause', k) }}>
+                            {(PAUSES[k] / 1000).toFixed(1)} s
+                          </button>
+                        ))}
+                      </div>
+                    ) : undefined} />
                 )}
-                <Row icon={SpeakerIcon} label="Speaker" optional state={spkState}
+                {voice && <Row icon={SpeakerIcon} label="Speaker" optional state={spkState}
                   detail={!out.supported ? 'This browser can’t speak: you’ll read the interviewer as captions.' : speaker === 'played' ? <>Played. Didn’t hear it? Turn the volume up, then <button className="link-btn" onClick={() => void speakerTest()}>play again</button>.</> : `Hear how ${name} sounds before you start.`}
                   action={out.supported && speaker !== 'played'
                     ? <button className="btn sm" onClick={() => void speakerTest()} disabled={speaker === 'playing'}>{speaker === 'playing' ? 'Playing…' : 'Test speaker'}</button>
                     : undefined}
+                />}
+                <Row icon={CameraIcon} label="Camera" state={camState} word={camState === 'bad' ? 'Blocked' : camState === 'wait' ? 'Waiting for permission' : undefined}
+                  detail={!camError
+                    ? <>{camLabel ? <>Using <b>{camLabel}</b>. </> : 'Allow the camera when your browser asks. '}It stays on for the whole interview; only you see it, and nothing is recorded.</>
+                    : <>{camError} Allow it from the camera icon in the address bar, then <button className="link-btn" onClick={() => setCamTry((n) => n + 1)}>check again</button>.</>}
                 />
-                <Row icon={CameraIcon} label="Camera" optional state={camState} word={camState === 'warn' ? 'Off' : 'On'}
-                  detail={camOn && !camError ? <>{camLabel ? <>Using <b>{camLabel}</b>. </> : null}Only you see it; nothing is recorded.</> : camError ?? 'Off. That’s fine: nothing is recorded.'}
-                  action={
-                    <button role="switch" aria-checked={camOn} aria-label="Camera" className={`ivc-switch ${camOn ? 'on' : ''}`} onClick={() => setCamOn(!camOn)}>
-                      <i />
-                    </button>
-                  }
-                />
+                <Row icon={FaceIcon} label="Your face" state={faceState}
+                  word={vision.status === 'unavailable' ? 'Not accessible' : faceState === 'wait' ? 'Looking' : faceState === 'ok' ? 'In view' : vision.dark ? 'Too dark' : vision.faces === 'many' ? 'More than one' : 'Not found'}
+                  detail={vision.status === 'unavailable' ? 'The face check can’t run in this browser. You can still start; it’s noted in your report.'
+                    : vision.dark ? 'It’s too dark to see you. Turn on a light in front of you.'
+                      : vision.faces === 'many' ? 'More than one face is in view. Only you should be in the picture.'
+                        : vision.faces === 'none' ? 'We can’t see your face. Sit facing the camera, with your face in the frame.'
+                          : faceState === 'ok' ? 'One face, in view. Stay in the frame during the interview.' : 'Checking that we can see you…'} />
               </ul>
               {(voiceTrouble || typed) && (
                 <label className="ivc-typed">
                   <input type="checkbox" checked={typed} onChange={(e) => setTyped(e.target.checked)} />
-                  <span><b>Type my answers instead.</b> The interviewer still speaks; the microphone and speech to text are then not needed.</span>
+                  <span><b>Type my answers instead.</b> The interviewer still speaks and speech to text isn’t needed. Your microphone and camera stay on.</span>
                 </label>
               )}
             </section>
@@ -273,9 +305,15 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
               />
               <Row icon={ExpandIcon} label="Full screen" state={fsState} word={fsState === 'bad' ? 'Not available' : undefined}
                 detail={!fs.supported ? 'This browser can’t go full screen. Use Chrome, Edge or Firefox on a computer.'
-                  : fs.on ? 'Leaving full screen pauses the interview.'
+                  : fs.on ? 'Stay in full screen: leaving it stops the interview (the clock keeps running) and is recorded.'
                     : fsError || 'The interview runs in full screen, like a proctored round.'}
                 action={fsState === 'warn' ? <button className="btn primary sm" onClick={() => void enterFs()}>Enter full screen</button> : undefined}
+              />
+              <Row icon={MonitorIcon} label="Screens" state={scrState}
+                word={screens === 'many' ? 'More than one' : screens === 'unknown' ? 'Not accessible' : 'One screen'}
+                detail={screens === 'many' ? 'Another screen is connected. Disconnect it, or set your displays to show only this one.'
+                  : screens === 'one' ? 'Only this screen is connected. Connecting another during the interview stops it.'
+                    : 'This browser can’t tell how many screens are connected (Chrome and Edge can). Use only one.'}
               />
               <Row icon={UserIcon} label="Interviewer" state={ivState} word={ivState === 'wait' ? 'Preparing' : ivState === 'bad' ? 'Not ready' : undefined}
                 detail={rejoin || s.messages.length ? `${name} is waiting to pick up where you left off.`
@@ -285,30 +323,14 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
             </ul>
           </section>
 
-          {speaking && (
-            <div className="ivc-pause">
-              <span id="pause-l" className="ivs-label">Send my answer after a pause of</span>
-              <div className="ivs-seg" role="radiogroup" aria-labelledby="pause-l">
-                {(Object.keys(PAUSES) as PauseKey[]).map((k) => (
-                  <button key={k} role="radio" aria-checked={pause === k} className={pause === k ? 'on' : ''} onClick={() => { setPause(k); prefs.set('interview-pause', k) }}>
-                    {(PAUSES[k] / 1000).toFixed(1)} s
-                  </button>
-                ))}
-              </div>
-              <p className="ivr-note">Or press <kbd>Space</kbd> when you’ve finished an answer.</p>
-            </div>
-          )}
         </div>
 
         <aside className="ivs-preview ivr-preview" aria-label="Your interview">
-          {voice ? (
-            <div className="ivr-cam">
-              {camOn && !camError ? <video ref={videoRef} autoPlay muted playsInline /> : <span className="ivr-cam-off">{camError ?? 'Camera off'}</span>}
-              {mic.state === 'ok' && !typed && <MicBars level={level} />}
-            </div>
-          ) : (
-            <p className="ivs-pv-blurb">A typed interview: {name} writes, you type your answers. Code goes in the code tool or in fenced blocks.</p>
-          )}
+          <div className="ivr-cam">
+            {camOn && !camError ? <video ref={videoRef} autoPlay muted playsInline /> : <span className="ivr-cam-off">{camError ?? 'Camera off'}</span>}
+            {mic.state === 'ok' && <MicBars level={level} />}
+          </div>
+          {!voice && <p className="ivs-pv-blurb">A typed interview: {name} writes, you type your answers. Code goes in the code tool or in fenced blocks.</p>}
 
           <div className="ivs-pv-top">
             <span className={`ivs-pv-icon ${s.kind}`} aria-hidden="true"><Icon /></span>
@@ -323,12 +345,25 @@ export default function Readiness({ s, rejoin, onStart, starting, startError }: 
             <p className="ivs-pv-who"><b>{name}</b>, {STYLES[s.style ?? 'balanced'].label.toLowerCase()} · {s.topic}</p>
             <p className="ivs-pv-who">{s.resumeLabel ? `Reading ${s.resumeLabel}` : 'No resume'}{s.jobTitle ? <>, for <b>{s.jobTitle}</b></> : null}</p>
             {s.focus && <p className="ivs-pv-who">Retake, focusing on: {s.focus}</p>}
-            {rejoin && <p className="ivs-pv-who">{fmtClock(usedMs)} of {s.minutes}:00 used. Time away isn’t counted.</p>}
+            {rejoin && <p className="ivs-pv-who">{fmtClock(usedMs)} of {s.minutes}:00 used. The clock kept running while you were away.</p>}
           </div>
           <details className="ivs-pv-block ivr-how">
             <summary>How it goes</summary>
             <ol className="ivs-pv-stages">{STAGES[s.kind].map((x) => <li key={x.id}>{x.label}</li>)}</ol>
           </details>
+
+          <section className="ivs-pv-block ivr-mon ivc-consent" aria-labelledby="g-mon">
+            <h3 id="g-mon">Monitored during the interview</h3>
+            <ul className="ivc-mon">
+              <li><b>Checked:</b> leaving the window or full screen, paste, copy and blocked shortcuts, extra screens, your camera and microphone staying on, time away.</li>
+              <li><b>Never captured:</b> your typing outside answers, your clipboard, or any audio or video.</li>
+              <li><b>Kept:</b> timed events in this interview’s report. Interviews can’t be deleted.</li>
+            </ul>
+            <label className="ivr-agree">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              <span>I understand and agree to these checks.</span>
+            </label>
+          </section>
 
           <div className="ivs-pv-go">
             {startError

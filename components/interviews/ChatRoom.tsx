@@ -2,7 +2,10 @@
 
 /**
  * Step 3 of 3, typed: the conversation with the interviewer, a countdown on
- * the server's clock, hints, and a composer that handles code. Same lifecycle
+ * the server's clock, hints, and a composer that handles code. The camera
+ * and microphone are required here too (the integrity rules are the same as
+ * face to face); your camera shows in the corner, to you only. There is no
+ * pause, and leaving keeps the clock running. Same lifecycle
  * as the face-to-face room: when time runs out the draft goes as the last
  * answer and the interviewer closes; a failed answer stays in the box and
  * re-sends with the same id (never twice); leaving cancels the reply.
@@ -14,10 +17,14 @@ import type { LiveSession } from '@/components/interviews/live'
 import { fmtClock, KIND_ICON, MessageText } from '@/components/interviews/parts'
 import { streamTurn, TurnError } from '@/components/interviews/turnClient'
 import type { TurnBody } from '@/components/interviews/turnClient'
-import { useOnline } from '@/components/interviews/useDevices'
+import DeviceGuard from '@/components/interviews/integrity/DeviceGuard'
+import { useRequiredDevices } from '@/components/interviews/integrity/useRequiredDevices'
+import { useVision } from '@/components/interviews/integrity/useVision'
+import { MicBars } from '@/components/interviews/checks'
+import { useMicLevel, useOnline } from '@/components/interviews/useDevices'
 import { ChevronLeft, CodeIcon, MicIcon, SendIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
-import { cannotPause, INTERVIEWER_NAMES, KINDS, LEVELS, MAX_PAUSE_MS, MAX_PAUSES, STAGES, stageOf, timeLeftMs } from '@/lib/interviews'
+import { INTERVIEWER_NAMES, KINDS, LEVELS, timeLeftMs } from '@/lib/interviews'
 import type { ApiError } from '@/lib/api'
 
 const draftKey = (id: string) => `interview-draft:${id}`
@@ -50,9 +57,15 @@ export default function ChatRoom({ s, setS, offset, blocked: lostFullscreen, onE
 }) {
   const navigate = useNavigate()
   const online = useOnline()
-  const paused = Boolean(s.pausedAt)
-  const blocked = lostFullscreen || paused
-  const [pauseBusy, setPauseBusy] = useState(false)
+  const camRef = useRef<HTMLVideoElement>(null)
+  const { mic, camError, micLost, device, retry, stopCamera } = useRequiredDevices(camRef)
+  const level = useMicLevel(mic.stream, true)
+  const levelRef = useRef(level)
+  useEffect(() => {
+    levelRef.current = level
+  })
+  useVision(camRef, { on: !camError, report: true, ctx: () => ({ interviewerSpeaking: false, level: levelRef.current }) })
+  const blocked = lostFullscreen || Boolean(device)
   const [text, setText] = useState('')
   const [mono, setMono] = useState(false)
   const [busy, setBusy] = useState<null | 'reply' | 'hint'>(null)
@@ -92,26 +105,6 @@ export default function ChatRoom({ s, setS, offset, blocked: lostFullscreen, onE
   const serverNow = now + offset
   const leftMs = timeLeftMs(s, serverNow)
   const timeUp = leftMs <= 0
-
-  // Pause: the clock stops for up to 5 minutes, twice per interview.
-  const whyNoPause = cannotPause(s, serverNow) ?? (busy ? `Wait for ${name} to finish, then pause.` : null)
-  const pausesLeft = MAX_PAUSES - (s.pauses ?? 0)
-  const pauseLeft = s.pausedAt ? Math.max(0, MAX_PAUSE_MS - (serverNow - Date.parse(s.pausedAt))) : 0
-  const togglePause = useCallback(async (to: 'pause' | 'resume') => {
-    setPauseBusy(true)
-    try {
-      setS(await (to === 'pause' ? live.pause(s.id) : live.resume(s.id)))
-    } catch (e) {
-      const err = e as ApiError
-      if (err.code === 'other_tab') onOtherTab()
-      else setError(err.message)
-    } finally {
-      setPauseBusy(false)
-    }
-  }, [s.id, setS, onOtherTab])
-  useEffect(() => {
-    if (paused && pauseLeft <= 0 && !pauseBusy) void togglePause('resume')
-  }, [paused, pauseLeft, pauseBusy, togglePause])
 
   const waitForEarlier = useCallback(async (before: number) => {
     setError('Your earlier answer is still being answered. Waiting for it…')
@@ -200,41 +193,40 @@ export default function ChatRoom({ s, setS, offset, blocked: lostFullscreen, onE
   }, [timeUp, busy, blocked, online, s.messages.length])
 
   const leave = () => {
+    if (!window.confirm('Go to Interviews home? The interview stays open and you can rejoin it, but the clock keeps running while you’re away. Leaving is recorded in your report.')) return
     abort.current?.abort()
+    stopCamera()
     navigate('/interviews')
   }
   const end = () => {
     if (!window.confirm('End the interview now and get your debrief?')) return
     abort.current?.abort()
+    stopCamera()
     onEnd()
   }
 
   const Icon = KIND_ICON[s.kind]
-  const stages = STAGES[s.kind]
-  const stageIdx = Math.max(0, stages.findIndex((x) => x.id === stageOf(s)))
   const answered = s.messages.some((m) => m.role === 'candidate')
 
   return (
-    <div className="room wide">
+    <div className="room wide chat-room">
       <div className="room-bar">
-        <button className="rb-back" onClick={leave} aria-label="Leave: the interview is kept"><ChevronLeft /></button>
+        <button className="rb-back" onClick={leave} aria-label="Go to Interviews home (the interview stays open, the clock keeps running)"><ChevronLeft /></button>
         <span className={`rb-icon ${s.kind}`}><Icon /></span>
         <span className="rb-title">
           <b>{KINDS[s.kind].label} · {s.jobTitle || s.topic}</b>
           <small>{s.kind === 'hr' ? 'Typed' : LEVELS[s.level]} · {name}</small>
         </span>
-        <span className={`rb-clock ${timeUp ? 'over' : leftMs < 5 * 60_000 ? 'soon' : ''}`} aria-label={`Time left ${fmtClock(Math.max(0, leftMs))}${paused ? ', paused' : ''}`}>
-          {fmtClock(Math.max(0, leftMs))}<small>{paused ? ' paused' : ' left'}</small>
+        <span className={`rb-clock ${timeUp ? 'over' : leftMs < 5 * 60_000 ? 'soon' : ''}`} aria-label={`Time left ${fmtClock(Math.max(0, leftMs))}`}>
+          {fmtClock(Math.max(0, leftMs))}<small> left</small>
         </span>
-        <button className="btn sm" onClick={() => void togglePause('pause')} disabled={Boolean(whyNoPause) || pauseBusy} title={whyNoPause ?? `Stop the clock for up to 5 minutes (${pausesLeft} left)`}>Pause</button>
+        <span className={`chat-cam ${camError ? 'off' : ''}`} title="Your camera: only you see it">
+          {!camError ? <video ref={camRef} autoPlay muted playsInline aria-label="Your camera" /> : <span>Camera off</span>}
+          {mic.state === 'ok' && !micLost && <MicBars level={level} />}
+        </span>
         <button className="btn sm" onClick={end} disabled={!!busy || !answered} title={answered ? undefined : 'Answer at least one question first'}>End & get feedback</button>
       </div>
 
-      <ol className="vr-stages chat-stages" aria-label="Interview stages">
-        {stages.map((x, i) => (
-          <li key={x.id} className={i < stageIdx ? 'done' : i === stageIdx ? 'on' : ''} aria-current={i === stageIdx ? 'step' : undefined}><span>{x.label}</span></li>
-        ))}
-      </ol>
       {!online && <div className="vr-banner bad" role="status">You’re offline. Your draft is kept: reconnect and send it.</div>}
       {timeUp && <div className="vr-banner" role="status">Time’s up. {name} is wrapping up the interview.</div>}
 
@@ -276,16 +268,7 @@ export default function ChatRoom({ s, setS, offset, blocked: lostFullscreen, onE
         </div>
       )}
 
-      {paused && !lostFullscreen && (
-        <div className="iv-guard" role="alertdialog" aria-modal="true" aria-labelledby="cpause-h">
-          <div className="iv-guard-card">
-            <h2 id="cpause-h">Paused</h2>
-            <p className="iv-pause-clock">{fmtClock(pauseLeft)}</p>
-            <p>The interview clock is stopped. It carries on by itself when this pause runs out.{pausesLeft > 0 ? ` ${pausesLeft} pause${pausesLeft === 1 ? '' : 's'} left after this one.` : ' This was your last pause.'}</p>
-            <button className="btn primary" onClick={() => void togglePause('resume')} disabled={pauseBusy}>{pauseBusy ? 'Resuming…' : 'Resume the interview'}</button>
-          </div>
-        </div>
-      )}
+      {device && !lostFullscreen && <DeviceGuard device={device} why={device === 'camera' ? camError : null} onRetry={() => retry(device)} />}
 
       {!timeUp && (
         <div className="composer">
@@ -302,6 +285,7 @@ export default function ChatRoom({ s, setS, offset, blocked: lostFullscreen, onE
             }}
             placeholder={s.kind === 'coding' ? 'Think out loud, ask a question, or write your code…' : 'Answer as you would out loud…'}
             aria-label="Your answer"
+            autoComplete="off"
             rows={3}
             disabled={blocked}
           />

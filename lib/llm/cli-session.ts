@@ -129,6 +129,8 @@ export interface TurnInput {
   full: string
   /** Just what's new since `history - 1`, for a process that's in step. */
   next: string
+  /** An image sent with this message (base64). */
+  image?: { type: string; data: string }
   timeoutMs: number
 }
 
@@ -178,7 +180,10 @@ export async function* streamTurn(t: TurnInput): AsyncGenerator<string, string> 
 
   let text = ''
   try {
-    live.proc.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`)
+    const body = t.image
+      ? [{ type: 'image', source: { type: 'base64', media_type: t.image.type, data: t.image.data } }, { type: 'text', text: content }]
+      : content
+    live.proc.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: body } })}\n`)
     for (;;) {
       while (queue.length) {
         const d = queue.shift()!

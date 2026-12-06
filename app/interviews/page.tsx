@@ -13,6 +13,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import InProgress from '@/components/interviews/InProgress'
+import type { ActiveInterview } from '@/components/interviews/InProgress'
 import { fmtDate, KIND_ICON, KindCard, StatusBadge, VerdictPill } from '@/components/interviews/parts'
 import { ArrowRightIcon, ChevronLeft, ChevronRight, SearchIcon, XIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
@@ -28,6 +30,7 @@ type Summary = {
   total: number
   allowance?: { limit: number; used: number }
   waitlist?: boolean
+  active?: ActiveInterview | null
 }
 type Range = 'any' | '7' | '30' | 'custom'
 
@@ -150,21 +153,6 @@ export default function InterviewsPage() {
     void load(filters)
   }, [filters, load])
 
-  const remove = async (s: SessionSummary) => {
-    if (!window.confirm(`Delete this ${KINDS[s.kind].label.toLowerCase()} interview and its debrief?`)) return
-    try {
-      await request(`/api/interviews/${s.id}`, { method: 'DELETE' })
-      toast('Interview deleted.', 'success')
-      if (filters) {
-        if (page && page.items.length === 1 && filters.page > 1) update({ page: filters.page - 1 }, true)
-        else void load(filters)
-      }
-      request<Summary>('/api/interviews/summary').then(setSummary).catch(() => {})
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    }
-  }
-
   const goPage = (n: number) => {
     update({ page: n }, true)
     listTop.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -214,7 +202,9 @@ export default function InterviewsPage() {
         </>
       )}
 
-      {open && (
+      {summary?.active ? (
+        <InProgress a={summary.active} onEnded={() => request<Summary>('/api/interviews/summary').then(setSummary).catch(() => {})} />
+      ) : open && (
         <div className="iv-resume" role="status">
           <span className={`ivl-icon ${open.kind}`}>{(() => { const I = KIND_ICON[open.kind]; return <I /> })()}</span>
           <span className="ivr-main">
@@ -321,7 +311,7 @@ export default function InterviewsPage() {
           )
         ) : (
           <ul className={`iv-hlist ${loading ? 'busy' : ''}`} aria-busy={loading}>
-            {page.items.map((p) => <HistoryRow key={p.id} p={p} onOpen={() => navigate(`/interviews/${p.id}`)} onDelete={() => void remove(p)} />)}
+            {page.items.map((p) => <HistoryRow key={p.id} p={p} onOpen={() => navigate(`/interviews/${p.id}`)} />)}
           </ul>
         )}
 
@@ -358,7 +348,7 @@ function pageList(cur: number, total: number): number[] {
   return out
 }
 
-function HistoryRow({ p, onOpen, onDelete }: { p: SessionSummary; onOpen: () => void; onDelete: () => void }) {
+function HistoryRow({ p, onOpen }: { p: SessionSummary; onOpen: () => void }) {
   const Icon = KIND_ICON[p.kind]
   const st = p.status as SessionStatus
   const action =
@@ -387,7 +377,6 @@ function HistoryRow({ p, onOpen, onDelete }: { p: SessionSummary; onOpen: () => 
         </span>
         <span className="ivh-act">{action}<ChevronRight /></span>
       </button>
-      <button className="ivl-del" onClick={onDelete} aria-label={`Delete the ${KINDS[p.kind].label} interview from ${fmtDate(p.createdAt)}`}><XIcon /></button>
     </li>
   )
 }

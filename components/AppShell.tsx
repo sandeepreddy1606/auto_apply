@@ -131,9 +131,9 @@ function Chrome({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // '/' -> overview, '/jobs/12' -> 'jobs'; /apply/<sid> belongs to Applications.
+  // '/' -> overview, '/jobs/12' -> 'jobs'; /apply/<sid> belongs to Applications, /learn/... to Courses.
   const root = pathname.split('/').filter(Boolean)[0] ?? ''
-  const active = root === 'apply' ? 'tracker' : root
+  const active = root === 'apply' ? 'tracker' : root === 'learn' ? 'courses' : root
 
   const badge = (key: NavKey): { n: number; hot: boolean } | null => {
     if (key === 'jobs' && newJobsCount > 0) return { n: newJobsCount, hot: true }

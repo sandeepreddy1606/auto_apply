@@ -75,7 +75,6 @@ export default function Report({ s, feedback: f, elapsed }: { s: Session; feedba
           <p className="rp-summary">{f.summary}</p>
           <p className="rp-meta">
             {Math.round(elapsed / 60000)} min · {answers} {answers === 1 ? 'answer' : 'answers'} · average {avg.toFixed(1)} of 4
-            {s.integrity?.fullscreenExits ? ` · left full screen ${s.integrity.fullscreenExits} ${s.integrity.fullscreenExits === 1 ? 'time' : 'times'}` : ''}
             {prev != null && (
               <span className={`rp-delta ${avg - prev > 0.05 ? 'up' : avg - prev < -0.05 ? 'down' : ''}`}>
                 {avg - prev > 0.05 ? `▲ ${(avg - prev).toFixed(1)}` : avg - prev < -0.05 ? `▼ ${(prev - avg).toFixed(1)}` : 'Same'} vs your last {KINDS[s.kind].label.toLowerCase()} round

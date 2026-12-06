@@ -26,7 +26,9 @@ const PAGES: [string, string, Icon, string?][] = [
   ['/tracker', 'Applications', KanbanIcon, 'Everything you applied to'],
   ['/companies', 'Companies', BuildingIcon, 'Openings and watched career pages'],
   ['/courses', 'Courses', BookIcon, 'DSA and system design prep'],
-  ['/courses/dsa', 'Data Structures & Algorithms', BookIcon, 'Course'],
+  ['/learn/dsa-java', 'Data Structures and Algorithms with Java', BookIcon, 'Course'],
+  ['/learn/dsa-java/playground', 'Java playground', BookIcon, 'Write and run Java'],
+  ['/courses/dsa', 'Interview patterns (Python)', BookIcon, 'Course'],
   ['/courses/system-design', 'System Design', BookIcon, 'Course'],
   ['/interviews', 'Interviews', MicIcon, 'Interview practice'],
 ]

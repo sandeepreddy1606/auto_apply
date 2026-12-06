@@ -6,10 +6,11 @@
  *     │                └─(no one in the room long after the deadline)─▶ expired
  *     └─(never started, a day later)─▶ abandoned            ended/expired ──debrief──▶ scoring ──▶ completed | failed
  *
- * The server owns the clock: the deadline is startedAt + minutes, where
- * startedAt moves forward by any time spent away from the room, so a break
- * doesn't eat the interview. At the deadline the next answer gets the closing
- * turn; after a short grace period answers are refused.
+ * The server owns the clock: it starts on the first join and the deadline is
+ * startedAt + minutes. It never stops: time away from the room counts (and is
+ * recorded in the integrity log), and there is no pause. At the deadline the
+ * next answer gets the closing turn; after a short grace period answers are
+ * refused.
  */
 import type { InterviewKind, Session } from './index'
 
@@ -39,8 +40,8 @@ export const ABANDON_AFTER_MS = 24 * 3600_000
 export const PRESENCE_GAP_MS = 60_000
 /** How often the room says it's still there. */
 export const HEARTBEAT_MS = 20_000
-/** Pauses allowed per interview, and how long each may last. */
-export const MAX_PAUSES = 2
+/** How long a pause could last (pausing was removed; old sessions may still hold one). */
+
 export const MAX_PAUSE_MS = 5 * 60_000
 /** A debrief still being written after this long has failed (the worker may be down). */
 export const SCORING_TIMEOUT_MS = 5 * 60_000
@@ -87,15 +88,6 @@ export function timeLeftMs(s: Session, now: number): number {
   return deadlineOf(s) + pausedMs(s, now) - now
 }
 
-/** Why a pause isn't possible right now, or null. */
-export function cannotPause(s: Session, now: number): string | null {
-  if (statusOf(s) !== 'live') return 'Only an interview in progress can be paused.'
-  if (s.pausedAt) return 'The interview is already paused.'
-  if ((s.pauses ?? 0) >= MAX_PAUSES) return `You’ve used both pauses for this interview.`
-  if (timeLeftMs(s, now) <= 0) return 'Time is up: the interview is closing.'
-  return null
-}
-
 /** Resume: the clock moves forward by the pause, so paused time isn't counted. */
 export function resumedStart(s: Session, now: number): string {
   return new Date(Date.parse(s.startedAt) + pausedMs(s, now)).toISOString()
@@ -112,22 +104,6 @@ export function timeState(s: Session, now: number): 'running' | 'closing' | 'ove
   const d = deadlineOf(s) + pausedMs(s, now)
   if (now < d) return 'running'
   return now < d + GRACE_MS ? 'closing' : 'over'
-}
-
-/**
- * Where the clock should start from when the candidate (re)joins now.
- * Before the first answer it starts now. After that, time away from the room
- * (since they were last seen, or their last message) doesn't count; a short
- * drop (a refresh) keeps it running.
- */
-export function clockOnJoin(s: Session, now: Date): string {
-  if (!s.messages.some((m) => m.role === 'candidate')) return now.toISOString()
-  const last = s.messages[s.messages.length - 1]
-  const seen = Date.parse(s.lastSeenAt ?? last.at)
-  const away = now.getTime() - seen
-  if (!Number.isFinite(seen) || away < PRESENCE_GAP_MS) return s.startedAt
-  const used = Math.max(0, seen - Date.parse(s.startedAt))
-  return new Date(now.getTime() - used).toISOString()
 }
 
 /** Housekeeping for one session: what it should become now, if anything. */

@@ -16,11 +16,14 @@ import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import { useAuth } from '@/components/AuthProvider'
+import InProgress from '@/components/interviews/InProgress'
+import type { ActiveInterview } from '@/components/interviews/InProgress'
 import { KIND_ICON } from '@/components/interviews/parts'
 import ResumePicker, { resumeLabel, useResumeOptions, validResume } from '@/components/interviews/ResumePicker'
 import { ArrowRightIcon, ChevronLeft } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { request } from '@/lib/api'
+import type { ApiError } from '@/lib/api'
 import { career } from '@/lib/career-api'
 import { INTERVIEWER_NAMES, KINDS, LENGTHS, LEVELS, NEEDS_RESUME, STAGES, STYLES, topicsFor } from '@/lib/interviews'
 import type { InterviewerStyle, InterviewKind, InterviewMode, Seniority, Session } from '@/lib/interviews'
@@ -117,12 +120,21 @@ export default function NewInterviewPage() {
   const [error, setError] = useState<string | null>(null)
   const [allow, setAllow] = useState<{ limit: number; used: number } | null>(null)
   const [fsOk, setFsOk] = useState(true)
+  const [active, setActive] = useState<ActiveInterview | null>(null)
   const resumes = useResumeOptions()
 
-  // Up front: today's allowance (hosted), and whether this browser can do full screen at all.
+  // Up front: today's allowance (hosted), an interview already in progress
+  // (only one runs at a time), and whether this browser can do full screen at all.
+  const loadSummary = () =>
+    request<{ allowance: { limit: number; used: number }; active: ActiveInterview | null }>('/api/interviews/summary')
+      .then((r) => {
+        setAllow(r.allowance)
+        setActive(r.active)
+      })
+      .catch(() => {})
   useEffect(() => {
     setFsOk(Boolean(document.fullscreenEnabled))
-    request<{ allowance: { limit: number; used: number } }>('/api/interviews/summary').then((r) => setAllow(r.allowance)).catch(() => {})
+    void loadSummary()
   }, [])
 
   // Start from the address (?kind, ?job), the draft for this tab, or the defaults.
@@ -181,7 +193,9 @@ export default function NewInterviewPage() {
   const label = resumeLabel(resumes.opts, v.resume)
   const resumeMissing = needsResume && (!v.resume || v.resume === 'none')
   const left = allow && allow.limit > 0 ? Math.max(0, allow.limit - allow.used) : null
-  const blocker = !fsOk
+  const blocker = active
+    ? 'in_progress'
+    : !fsOk
     ? 'Interviews run in full screen, which this browser can’t do (iPhone and iPad browsers don’t allow it). Use a computer, or Chrome on an Android phone.'
     : left === 0
       ? `You’ve used today’s ${allow!.limit} practice interviews. You can start more tomorrow.`
@@ -200,7 +214,9 @@ export default function NewInterviewPage() {
       })
       navigate(`/interviews/${s.id}`)
     } catch (e) {
-      setError((e as Error).message)
+      const err = e as ApiError
+      if (err.code === 'in_progress') void loadSummary()
+      else setError(err.message)
       setBusy(false)
     }
   }
@@ -320,7 +336,8 @@ export default function NewInterviewPage() {
           </div>
 
           <div className="ivs-pv-go">
-            {(error || blocker) && <p className="ivs-msg bad on-ink" role="alert">{error || blocker}</p>}
+            {active && <InProgress a={active} variant="ink" onEnded={() => void loadSummary()} />}
+            {(error || (blocker && !active)) && <p className="ivs-msg bad on-ink" role="alert">{error || blocker}</p>}
             <button className="btn hero-btn ivs-next" onClick={() => void next()} disabled={busy || Boolean(blocker)}>
               {busy ? <><span className="iv-spin" aria-hidden="true" />Setting up…</> : <>Next: check your devices<ArrowRightIcon /></>}
             </button>

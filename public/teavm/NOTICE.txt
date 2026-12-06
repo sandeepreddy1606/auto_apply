@@ -1,0 +1,18 @@
+In-browser Java compiler for the DSA with Java course.
+
+These files are the prebuilt teavm-javac distribution, downloaded on 2026-12-03
+from https://teavm.org/playground/ (last modified 2025-06-15):
+
+  compiler.wasm               javac (OpenJDK) and TeaVM compiled to WebAssembly
+  compiler.wasm-runtime.js    the TeaVM WebAssembly loader
+  compile-classlib-teavm.bin  the Java API that javac compiles against
+  runtime-classlib-teavm.bin  the TeaVM class library that programs run with
+
+teavm-javac and TeaVM: Apache License 2.0
+  https://github.com/konsoletyper/teavm-javac
+  https://github.com/konsoletyper/teavm
+OpenJDK javac: GNU General Public License v2 with the Classpath Exception
+  https://openjdk.org/legal/gplv2+ce.html
+  Source: https://github.com/openjdk/jdk
+
+The SHA-256 of each file is checked by scripts/teavm-assets.test (tests/learn-runner.test.ts).

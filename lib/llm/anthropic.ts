@@ -86,11 +86,20 @@ const isSchemaRejection = (e: unknown): boolean =>
  * Stream plain text (no JSON schema), for replies that are spoken as they
  * arrive. Yields text deltas; returns the text with its usage and cost.
  */
-export async function* streamAnthropicText(req: LlmRequest, route: Route, timeoutMs: number): AsyncGenerator<string, { text: string; model: string; usage: Usage; costUsd: number }> {
+export async function* streamAnthropicText(req: LlmRequest & { image?: { type: string; data: string } }, route: Route, timeoutMs: number): AsyncGenerator<string, { text: string; model: string; usage: Usage; costUsd: number }> {
   const c = getClient()
   const params = buildParams(req, route, false)
   // Plain text out: drop the JSON instructions buildParams adds for unstructured calls.
   params.system = [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }]
+  if (req.image) {
+    params.messages = [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: req.image.type as 'image/jpeg', data: req.image.data } },
+        { type: 'text', text: req.prompt },
+      ],
+    }]
+  }
   let text = ''
   const stream = c.messages.stream(params, { timeout: timeoutMs })
   let finished = false

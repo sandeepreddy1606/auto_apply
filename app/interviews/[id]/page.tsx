@@ -12,15 +12,22 @@
  *   completed       the report and the transcript
  *   abandoned       set up but never started
  *
- * While you're in the room: a heartbeat every 20 s (so time away isn't
- * counted and a long-gone session can expire), full screen is required
- * (leaving it pauses the interview until you return), and if another tab
- * takes the interview this one stops and offers to take it back.
+ * While you're in the room: a heartbeat every 20 s (presence, and proof the
+ * integrity monitor is running), the room's rules (integrity/useRoomGuards:
+ * focus, clipboard, shortcuts, screens), full screen and a single screen are
+ * required (the interview is blocked until you're back; the clock keeps
+ * running), and if another tab takes the interview this one stops and offers
+ * to take it back. Everything observed goes to the integrity log.
  */
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '@/components/AuthProvider'
 import ChatRoom from '@/components/interviews/ChatRoom'
+import InProgress from '@/components/interviews/InProgress'
+import IntegrityPanel from '@/components/interviews/IntegrityPanel'
+import { monitor } from '@/components/interviews/integrity/monitor'
+import { useRoomGuards } from '@/components/interviews/integrity/useRoomGuards'
+import type { ActiveInterview } from '@/components/interviews/InProgress'
 import { clockOffset, live } from '@/components/interviews/live'
 import type { LiveSession } from '@/components/interviews/live'
 import { MessageText } from '@/components/interviews/parts'
@@ -52,6 +59,8 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
   const [startError, setStartError] = useState<string | null>(null)
   const [otherTab, setOtherTab] = useState(false)
   const [asking, setAsking] = useState(false)
+  /** A different interview is in progress: only one runs at a time. */
+  const [other, setOther] = useState<ActiveInterview | null>(null)
   const fs = useFullscreen()
   const { status: auth } = useAuth()
   const owner = auth?.user?.role !== 'member'
@@ -75,11 +84,29 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
   const st = s ? statusOf(s) : null
   const inRoom = entered && st === 'live'
 
+  // Before joining: is another interview still in progress?
+  const checkOther = useCallback(() => {
+    request<{ active: ActiveInterview | null }>('/api/interviews/summary')
+      .then((r) => setOther(r.active && r.active.id !== id ? r.active : null))
+      .catch(() => {})
+  }, [id])
+  useEffect(() => {
+    if (st === 'ready' && !entered) checkOther()
+  }, [st, entered, checkOther])
+
+  // The integrity monitor runs while you're in the room.
+  useEffect(() => {
+    if (!inRoom) return
+    monitor.start(id)
+    return () => monitor.stop()
+  }, [inRoom, id])
+  const guards = useRoomGuards(inRoom && !otherTab)
+
   // Heartbeat while in the room; it also notices when the server ended the interview.
   useEffect(() => {
     if (!inRoom) return
     const t = setInterval(() => {
-      live.heartbeat(id)
+      live.heartbeat(id, monitor.beat())
         .then((hb) => {
           setOffset(clockOffset(hb))
           if (hb.status !== 'live') setS(hb)
@@ -91,13 +118,12 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     return () => clearInterval(t)
   }, [inRoom, id, setS])
 
-  // Full screen is required in the room: note each time it's left.
-  const wasFs = useRef(false)
+  // Full screen is required in the room: each time it's left is an episode in the log.
   useEffect(() => {
     if (!inRoom) return
-    if (wasFs.current && !fs.on) void live.fullscreenExit(id).catch(() => {})
-    wasFs.current = fs.on
-  }, [fs.on, inRoom, id])
+    if (fs.on) monitor.end('fullscreen')
+    else monitor.begin('fullscreen', 'browser.fullscreen_exit')
+  }, [fs.on, inRoom])
 
   // The interview is over: leave full screen.
   useEffect(() => {
@@ -122,6 +148,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     } catch (e) {
       const err = e as ApiError
       if (err.code === 'other_tab') setOtherTab(true)
+      else if (err.code === 'in_progress') checkOther()
       else setStartError(err.message)
     } finally {
       setStarting(false)
@@ -182,20 +209,45 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
         </Notice>
       )
     }
+    if (!entered && other) {
+      return (
+        <Notice
+          icon="alert"
+          title="Another interview is in progress"
+          text="Only one interview runs at a time. Rejoin that one, or end it, and then start this one."
+        >
+          <InProgress a={other} onEnded={() => setOther(null)} />
+        </Notice>
+      )
+    }
     if (!entered) return <Readiness s={s} rejoin={st === 'live'} onStart={(typed) => void start(typed)} starting={starting} startError={startError} />
     const room = s.mode === 'video'
-      ? <VideoRoom s={s} setS={setS} offset={offset} typedOnly={typedOnly} blocked={!fs.on} onEnd={() => void askDebrief()} onOtherTab={() => setOtherTab(true)} />
-      : <ChatRoom s={s} setS={setS} offset={offset} blocked={!fs.on} onEnd={() => void askDebrief()} onOtherTab={() => setOtherTab(true)} />
+      ? <VideoRoom s={s} setS={setS} offset={offset} typedOnly={typedOnly} blocked={!fs.on || guards.screens === 'many'} onEnd={() => void askDebrief()} onOtherTab={() => setOtherTab(true)} />
+      : <ChatRoom s={s} setS={setS} offset={offset} blocked={!fs.on || guards.screens === 'many'} onEnd={() => void askDebrief()} onOtherTab={() => setOtherTab(true)} />
     return (
       <>
         {room}
-        {!fs.on && (
+        {guards.nudge && (
+          <p className="iv-nudge" role="status">
+            <AlertIcon />{guards.nudge}
+            <button onClick={guards.clearNudge} aria-label="Dismiss">×</button>
+          </p>
+        )}
+        {!fs.on ? (
           <div className="iv-guard" role="alertdialog" aria-modal="true" aria-labelledby="guard-h">
             <div className="iv-guard-card">
               <AlertIcon />
               <h2 id="guard-h">Full screen is required</h2>
-              <p>The interview is paused while you’re out of full screen. Return to carry on; leaving full screen is noted in your report.</p>
+              <p>The interview can’t continue outside full screen, and the clock keeps running. Return to carry on. Leaving full screen is recorded in your report.</p>
               <button className="btn primary" onClick={() => void fs.enter()}>Return to full screen</button>
+            </div>
+          </div>
+        ) : guards.screens === 'many' && (
+          <div className="iv-guard" role="alertdialog" aria-modal="true" aria-labelledby="screens-h">
+            <div className="iv-guard-card">
+              <AlertIcon />
+              <h2 id="screens-h">Use one screen only</h2>
+              <p>A second screen is connected. Disconnect it (or set your displays to show only this screen) to carry on. The clock keeps running, and this is recorded in your report.</p>
             </div>
           </div>
         )}
@@ -222,6 +274,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
       <div className="room wide">
         <PageHeader title={`${KINDS[s.kind].label} · ${s.jobTitle || s.topic}`} backTo="/interviews" />
         <Report s={s} feedback={s.feedback} elapsed={elapsed} />
+        <IntegrityPanel s={s} />
         <Transcript s={s} />
       </div>
     )
@@ -257,6 +310,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
           </>
         )}
       </Notice>
+      {st !== 'abandoned' && <IntegrityPanel s={s} />}
       {s.messages.length > 0 && <Transcript s={s} />}
     </div>
   )

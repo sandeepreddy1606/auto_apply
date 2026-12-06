@@ -7,7 +7,9 @@
     "node": ">=22.5.0"
   },
   "scripts": {
+    "predev": "node scripts/vision-assets.mjs",
     "dev": "next dev --port 8787",
+    "prebuild": "node scripts/vision-assets.mjs",
     "build": "next build",
     "start": "node scripts/start.mjs",
     "auth:recover": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolve.mjs scripts/auth-recover.ts",
@@ -29,6 +31,7 @@
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/fraunces": "^5.3.0",
     "@lezer/highlight": "1.2.5",
+    "@mediapipe/tasks-vision": "1.2.3",
     "codemirror": "^6.0.2",
     "next": "^16.3.0",
     "node-html-parser": "^7.0.1",

@@ -8,7 +8,7 @@ export type CheckState = 'ok' | 'warn' | 'bad' | 'wait'
 export function MicBars({ level }: { level: number }) {
   const h = (k: number) => `${Math.round(3 + Math.min(1, level * k) * 11)}px`
   return (
-    <span className="vr-level live" aria-hidden="true">
+    <span className="vr-level moving" aria-hidden="true">
       <i style={{ height: h(0.8) }} /><i style={{ height: h(1.3) }} /><i style={{ height: h(1) }} />
     </span>
   )

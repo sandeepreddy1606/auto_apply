@@ -35,10 +35,10 @@ const patch = (id: string, action: string, extra: Record<string, unknown> = {}) 
 export const live = {
   get: (id: string) => request<LiveSession>(`/api/interviews/${id}`),
   begin: (id: string, takeover = false) => patch(id, 'begin', { takeover }),
-  heartbeat: (id: string) => patch(id, 'heartbeat'),
-  pause: (id: string) => patch(id, 'pause'),
-  resume: (id: string) => patch(id, 'resume'),
-  fullscreenExit: (id: string) => patch(id, 'fullscreen_exit'),
+  /** `mon`: the room's integrity monitor is running (null when it isn't). */
+  heartbeat: (id: string, mon: { sent: number } | null) => patch(id, 'heartbeat', { mon }),
+  /** End it without the debrief (from any tab). */
+  end: (id: string) => patch(id, 'end'),
   debrief: (id: string) => request<LiveSession>(`/api/interviews/${id}/feedback`, { method: 'POST', body: JSON.stringify({ tab: tabId() }) }),
 }
 

@@ -437,6 +437,81 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       await d.run('CREATE INDEX IF NOT EXISTS idx_interviews_user_kind ON interview_sessions(user_id, kind)')
     },
   },
+  {
+    id: 14,
+    name: 'interviews: integrity events (append-only)',
+    async up({ d, pk }) {
+      // What was observed during an interview (focus lost, a paste blocked, a
+      // face missing…), from the browser or the server. Never edited or
+      // deleted by the app; (session_id, event_id) makes a re-sent batch harmless.
+      await d.run(`CREATE TABLE IF NOT EXISTS interview_events (
+        id ${pk},
+        session_id TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        event_id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        type TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        source TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        duration_ms INTEGER,
+        confidence REAL,
+        details TEXT,
+        received_at TEXT NOT NULL
+      )`)
+      await d.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_interview_events_once ON interview_events(session_id, event_id)')
+      await d.run('CREATE INDEX IF NOT EXISTS idx_interview_events_session ON interview_events(session_id, started_at)')
+    },
+  },
+  {
+    id: 15,
+    name: 'learning: topic progress, attempts and daily activity for the interactive courses',
+    async up({ d, pk }) {
+      // Per user and topic: steps finished, best assessment score, when it was
+      // mastered and when it is next due for review (lib/learn/mastery.ts).
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_progress (
+        user_id INTEGER NOT NULL,
+        course TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        steps TEXT NOT NULL DEFAULT '[]',
+        quiz_best REAL,
+        mastered_at TEXT,
+        review_step INTEGER NOT NULL DEFAULT 0,
+        next_review_at TEXT,
+        last_seen_at TEXT,
+        PRIMARY KEY (user_id, course, topic_id)
+      )`)
+      // Every quiz answer and problem submission: the verdict, never the code.
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_attempts (
+        id ${pk},
+        user_id INTEGER NOT NULL,
+        course TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        score REAL,
+        verdict TEXT,
+        error_kind TEXT,
+        hints INTEGER NOT NULL DEFAULT 0,
+        revealed INTEGER NOT NULL DEFAULT 0,
+        concepts TEXT NOT NULL DEFAULT '[]',
+        difficulty TEXT,
+        at TEXT NOT NULL
+      )`)
+      await d.run('CREATE INDEX IF NOT EXISTS idx_learn_attempts_user ON learn_attempts(user_id, course, at)')
+      // Time actually spent learning, per local day (streaks and stats).
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_activity (
+        user_id INTEGER NOT NULL,
+        course TEXT NOT NULL,
+        day TEXT NOT NULL,
+        active_ms INTEGER NOT NULL DEFAULT 0,
+        items INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, course, day)
+      )`)
+    },
+  },
 ]
 
 /** Tables whose rows belong to one user. */
