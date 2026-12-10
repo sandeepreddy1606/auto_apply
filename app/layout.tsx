@@ -6,6 +6,9 @@ import { THEME_BOOT } from '@/components/theme-boot'
 import './globals.css'
 import './career.css'
 import './learn.css'
+import './courses-home.css'
+import './learn-home.css'
+import './learn-topic.css'
 import './auth.css'
 
 export const metadata: Metadata = {

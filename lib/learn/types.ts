@@ -45,6 +45,8 @@ export type Block =
   | { t: 'quiz'; item: QuizItem }
   /** A dry-run table: the state after each step. */
   | { t: 'trace'; caption?: string; head: string[]; rows: string[][] }
+  /** A still figure from an animation: one row per comparison, showing what's left. */
+  | { t: 'halving'; viz: string; input?: unknown; caption?: string }
 
 // ---------- checks ----------
 
@@ -126,6 +128,10 @@ export interface Topic {
   id: string
   title: string
   summary: string
+  /** A short headline for the reading, e.g. "Halve it, then halve it again". */
+  tagline?: string
+  /** Words the reading uses, defined in a line each. */
+  terms?: { term: string; def: string }[]
   minutes: number
   difficulty: Difficulty
   /** Topics to know first (soft: recommended, never locked). */

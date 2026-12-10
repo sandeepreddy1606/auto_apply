@@ -13,6 +13,8 @@ import type { ArrayState, CallsState, Mark, VizState, VizStep } from '@/lib/lear
 import { javaOf } from '@/lib/learn/viz'
 import { TRACERS } from '@/lib/learn/viz/tracers'
 
+import { PauseIcon, PlayIcon, RestartIcon, StepBackIcon, StepForwardIcon } from '@/components/Icons'
+
 import JavaEditor from './JavaEditor'
 
 const SPEEDS = [0.5, 1, 2, 4]
@@ -121,12 +123,12 @@ export default function VizPlayer({ viz, input, caption }: { viz: string; input?
             {Object.entries(step.counters ?? {}).map(([k, v]) => <span key={k}>{k}: <b>{v}</b></span>)}
           </div>
           <div className="lc-viz-controls" role="group" aria-label="Animation controls">
-            <button className="lc-vbtn" onClick={() => { setPlaying(false); setI(0) }} disabled={i === 0} aria-label="Back to the start" title="Reset">⏮</button>
-            <button className="lc-vbtn" onClick={back} disabled={i === 0} aria-label="Previous step" title="Previous step (←)">◀</button>
+            <button className="lc-vbtn" onClick={() => { setPlaying(false); setI(0) }} disabled={i === 0} aria-label="Back to the start" title="Reset"><RestartIcon /></button>
+            <button className="lc-vbtn" onClick={back} disabled={i === 0} aria-label="Previous step" title="Previous step (←)"><StepBackIcon /></button>
             <button className="lc-vbtn play" onClick={() => setPlaying((p) => !p && i < steps.length - 1)} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
-              {playing ? '❚❚' : '▶'}
+              {playing ? <PauseIcon /> : <PlayIcon />}
             </button>
-            <button className="lc-vbtn" onClick={forward} disabled={i >= steps.length - 1} aria-label="Next step" title="Next step (→)">▶|</button>
+            <button className="lc-vbtn" onClick={forward} disabled={i >= steps.length - 1} aria-label="Next step" title="Next step (→)"><StepForwardIcon /></button>
             <label className="lc-speed">
               <span>Speed</span>
               <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>

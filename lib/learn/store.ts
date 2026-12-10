@@ -216,6 +216,14 @@ export async function summary(slug: string, today = localDay(new Date())) {
   const masteredCount = Object.values(mastery).filter((m) => m.mastered).length
   const days: Record<string, number> = Object.fromEntries(Object.entries(activity).filter(([, a]) => a.ms >= 60_000 || a.items > 0).map(([d, a]) => [d, Math.max(1, a.items)]))
   const solvedAll = new Set(attempts.filter((a) => a.kind === 'problem' && a.ok).map((a) => a.itemId))
+  // Problems accepted on the first submission, per topic (attempts come newest first).
+  const firstTry: Record<string, number> = {}
+  const tried = new Set<string>()
+  for (const a of [...attempts].reverse()) {
+    if (a.kind !== 'problem' || tried.has(a.itemId)) continue
+    tried.add(a.itemId)
+    if (a.ok) firstTry[a.topicId] = (firstTry[a.topicId] ?? 0) + 1
+  }
   const byDiff: Record<string, number> = {}
   for (const { topic } of topics) for (const p of topic.problems) if (solvedAll.has(p.id)) byDiff[p.difficulty] = (byDiff[p.difficulty] ?? 0) + 1
   const graded = attempts.filter((a) => a.kind !== 'review')
@@ -259,6 +267,7 @@ export async function summary(slug: string, today = localDay(new Date())) {
     badges: badgesOf(attempts, masteredCount, longestStreak(days)),
     recent: rows.filter((r) => r.lastSeenAt).sort((a, b) => (a.lastSeenAt! < b.lastSeenAt! ? 1 : -1)).slice(0, 4).map((r) => r.topicId),
     solved: [...solvedAll],
+    firstTry,
   }
 }
 

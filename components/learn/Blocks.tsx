@@ -6,8 +6,11 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 
+import { AlertIcon, BulbIcon, CheckIcon, PlayIcon } from '@/components/Icons'
 import { ERROR_HELP, errorName, javaNameOfTrap } from '@/lib/learn/harness'
 import type { Block, QuizItem } from '@/lib/learn/types'
+
+import { TRACERS } from '@/lib/learn/viz/tracers'
 
 import JavaEditor from './JavaEditor'
 import { jdkStatus, runInBrowser, runOnJdk, warmJava } from './javaRunner'
@@ -53,15 +56,62 @@ function BlockView({ b, topic, send }: { b: Block; topic: string; send: Send }) 
     case 'tip':
       return (
         <aside className={`lc-tip ${b.tone ?? 'tip'}`}>
-          {b.title && <b>{b.title}</b>}
-          <p>{b.text}</p>
+          <span className="lc-tip-ico" aria-hidden="true">{b.tone === 'tip' || !b.tone ? <BulbIcon /> : <AlertIcon />}</span>
+          <div>
+            {b.title && <b>{b.title}</b>}
+            <p>{b.text}</p>
+          </div>
         </aside>
       )
     case 'java': return <JavaBlock code={b.code} title={b.title} runnable={b.runnable !== false} note={b.note} />
     case 'viz': return <VizPlayer viz={b.viz} input={b.input as { array?: number[]; target?: number; n?: number } | undefined} caption={b.caption} />
     case 'quiz': return <QuizCard item={b.item} topic={topic} send={send} />
+    case 'halving': return <Halving viz={b.viz} input={b.input as { array?: number[]; target?: number } | undefined} caption={b.caption} />
     case 'sandbox': return <p className="lc-missing">This sandbox is coming soon.</p>
   }
+}
+
+// ---------- a still of an animation: one row per comparison ----------
+
+function Halving({ viz, input, caption }: { viz: string; input?: { array?: number[]; target?: number }; caption?: string }) {
+  const rows = useMemo(() => {
+    const tracer = TRACERS[viz]
+    if (!tracer) return []
+    const inp = { ...tracer.defaults, ...(input ?? {}) }
+    const target = inp.target ?? 0
+    const rows: { values: number[]; range?: [number, number]; mid: number; found: boolean; note: string }[] = []
+    for (const s of tracer.trace(inp)) {
+      if (s.state.kind !== 'array') continue
+      const mid = s.state.pointers?.find((p) => p.name === 'mid')?.index
+      if (mid === undefined) continue
+      const v = s.state.values[mid]
+      const note = v === target ? `Found ${target} at index ${mid}` : v < target ? `${v} < ${target} → go right` : `${v} > ${target} → go left`
+      rows.push({ values: s.state.values, range: s.state.range, mid, found: v === target, note })
+      // One row per comparison: the search ends at the match.
+      if (v === target) break
+    }
+    return rows
+  }, [viz, input])
+  if (!rows.length) return null
+  return (
+    <figure className="lc-halving">
+      <div className="lc-halving-rows">
+        {rows.map((r, k) => (
+          <div key={k} className="lc-halving-row">
+            <span className="lc-halving-label">Check {k + 1}</span>
+            <ol aria-label={`Check ${k + 1}: ${r.note}`}>
+              {r.values.map((v, i) => {
+                const out = r.range ? i < r.range[0] || i > r.range[1] : false
+                return <li key={i} className={i === r.mid ? (r.found ? 'found' : 'mid') : out ? 'out' : ''}>{v}</li>
+              })}
+            </ol>
+            <span className="lc-halving-note">{r.note}</span>
+          </div>
+        ))}
+      </div>
+      {caption && <figcaption>Fig. 1 · {caption}</figcaption>}
+    </figure>
+  )
 }
 
 // ---------- runnable Java ----------
@@ -119,7 +169,7 @@ export function JavaBlock({ code: initial, title, runnable = true, note, minHeig
             {code !== initial && <button className="link-btn" onClick={() => { setCode(initial); setResult(null) }}>Reset</button>}
             {needsJdk && <button className="link-btn" onClick={() => setShowInput((s) => !s)}>{showInput ? 'Hide input' : 'Input'}</button>}
             <button className="btn primary sm" onClick={() => void run(preferJdk ? 'jdk' : 'browser')} disabled={busy}>
-              {busy ? 'Running…' : '▶ Run'}
+              {busy ? 'Running…' : <><PlayIcon />Run</>}
             </button>
           </span>
         )}
@@ -194,11 +244,11 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice, multi, text, order])
 
-  const check = async () => {
+  const check = async (given?: unknown) => {
     if (!send) return
     setBusy(true)
     try {
-      const r = await send<{ ok: boolean; why: string }>({ type: 'quiz', topic, item: item.id, answer: answer() })
+      const r = await send<{ ok: boolean; why: string }>({ type: 'quiz', topic, item: item.id, answer: given === undefined ? answer() : given })
       setResult({ ok: r.ok, why: r.why })
     } catch (e) {
       setResult({ ok: false, why: (e as Error).message })
@@ -218,13 +268,16 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
 
   return (
     <section className={`lc-quiz ${result ? (result.ok ? 'right' : 'wrong') : ''}`} aria-label="Quick check">
-      <p className="lc-quiz-q">{number ? <span className="lc-quiz-n">{number}</span> : <span className="lc-quiz-tag">Check</span>}{item.prompt}</p>
+      {!number && <small className="lc-quiz-tag">Quick check</small>}
+      <p className="lc-quiz-q">{number ? <span className="lc-quiz-n">{number}</span> : null}{item.prompt}</p>
       {'code' in item && item.code && <pre className="lc-quiz-code">{item.code}</pre>}
       {item.kind === 'choice' && (
         <div className="lc-opts" role="radiogroup">
           {item.options.map((o, i) => (
-            <label key={i} className={`lc-opt ${choice === i ? 'on' : ''} ${locked && i === item.answer ? 'correct' : ''}`}>
-              <input type="radio" name={item.id} checked={choice === i} onChange={() => { setChoice(i); setResult(null) }} disabled={locked} />
+            <label key={i} className={`lc-opt ${choice === i ? 'on' : ''} ${locked && i === item.answer && result?.ok ? 'correct' : ''} ${locked && choice === i && !result?.ok ? 'wrong' : ''}`}>
+              {/* Picking an option is the answer: it's checked at once (the assessment collects instead). */}
+              <input type="radio" name={item.id} checked={choice === i} onChange={() => { setChoice(i); setResult(null); if (!collect) void check(i) }} disabled={locked || busy} />
+              {locked && i === item.answer && result?.ok && <CheckIcon />}
               <span>{o}</span>
             </label>
           ))}
@@ -272,6 +325,8 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
               <p className="lc-quiz-why" role="status"><b>{result.ok ? 'Right.' : 'Not quite.'}</b> {result.why}</p>
               {!result.ok && <button className="btn sm" onClick={() => setResult(null)}>Try again</button>}
             </>
+          ) : item.kind === 'choice' ? (
+            busy ? <p className="lc-quiz-why">Checking…</p> : null
           ) : (
             <button className="btn sm primary" onClick={() => void check()} disabled={!ready || busy}>{busy ? 'Checking…' : 'Check'}</button>
           )}

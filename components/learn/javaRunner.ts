@@ -101,7 +101,16 @@ class BrowserRunner {
   }
 
   run(job: Job, limitMs: number): Promise<RunResult> {
-    const go = () => new Promise<RunResult>((resolve) => {
+    // A worker that has run many programs can trap while a new one starts up, before
+    // it prints anything. When that happens, run it once more on a fresh worker: a real
+    // crash in the learner's code crashes again the same way.
+    const go = async (): Promise<RunResult> => {
+      const r = await once()
+      if (!r.crashed || r.stdout || r.compileErrors?.length || r.timedOut || r.buildFailed) return r
+      this.reset()
+      return once()
+    }
+    const once = () => new Promise<RunResult>((resolve) => {
       const id = ++this.seq
       const t0 = performance.now()
       // A guard for compiling, replaced by the run limit once the program starts.

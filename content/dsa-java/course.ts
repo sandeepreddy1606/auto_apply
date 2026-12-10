@@ -68,7 +68,8 @@ export const DSA_JAVA: LearnCourse = {
         },
         {
           id: 'searching', title: 'Searching', goal: 'Linear and binary search, boundaries, and searching for an answer.', topics: [binarySearch],
-          planned: [p('linear-search', 'Linear search'), p('bs-rotated', 'Rotated arrays and peaks'), p('bs-answer', 'Binary search on the answer')],
+          // The order topics are taught in; written topics (binary-search) take their place in it.
+          planned: [p('linear-search', 'Linear search'), p('binary-search', 'Binary search'), p('bs-rotated', 'Rotated arrays and peaks'), p('bs-answer', 'Binary search on the answer')],
         },
         {
           id: 'sorting-basic', title: 'Elementary sorting', goal: 'Bubble, selection and insertion sort: what stability and in-place mean.', topics: [],

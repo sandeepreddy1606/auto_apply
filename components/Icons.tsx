@@ -394,6 +394,33 @@ export const PauseIcon = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 )
 
+export const PlayIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.6-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7Z" fill="currentColor" />
+  </svg>
+)
+
+export const StepBackIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M17 6.5v11L9.5 12Z" fill="currentColor" />
+    <line x1="7" y1="6" x2="7" y2="18" />
+  </svg>
+)
+
+export const StepForwardIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M7 6.5v11l7.5-5.5Z" fill="currentColor" />
+    <line x1="17" y1="6" x2="17" y2="18" />
+  </svg>
+)
+
+export const RestartIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+    <path d="M4.5 4.5v4h4" />
+  </svg>
+)
+
 export const PhoneOffIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <path d="M3.2 13.6c-.5-.5-.5-1.4.1-1.9C5.6 9.6 8.7 8.5 12 8.5s6.4 1.1 8.7 3.2c.6.5.6 1.4.1 1.9l-1.6 1.6c-.4.4-1.1.5-1.6.2l-2-1.2a1.2 1.2 0 0 1-.6-1.1v-1.6a12 12 0 0 0-6 0v1.6c0 .5-.2.9-.6 1.1l-2 1.2c-.5.3-1.2.2-1.6-.2z" />

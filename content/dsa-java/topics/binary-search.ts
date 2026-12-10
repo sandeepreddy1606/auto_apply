@@ -4,6 +4,14 @@ export const binarySearch: Topic = {
   id: 'binary-search',
   title: 'Binary search',
   summary: 'Find a value in a sorted array in about 20 steps instead of a million, and the one loop invariant that keeps it bug-free.',
+  tagline: 'Halve it, then halve it again',
+  terms: [
+    { term: 'Search space', def: 'The part of the array where the answer can still be: indices lo to hi.' },
+    { term: 'mid', def: 'The middle index you check each step: lo + (hi − lo) / 2.' },
+    { term: 'O(log n)', def: 'The steps grow by one each time the array doubles in size.' },
+    { term: 'Loop invariant', def: 'Something true before every pass of the loop: if the target is here, it’s inside [lo, hi].' },
+    { term: 'Lower bound', def: 'The first index whose value is ≥ the target: where it is, or where it would go.' },
+  ],
   minutes: 75,
   difficulty: 'easy',
   prerequisites: ['arrays-basics', 'linear-search', 'big-o'],
@@ -19,6 +27,7 @@ export const binarySearch: Topic = {
     understand: [
       { t: 'p', text: 'Think of finding a word in a printed dictionary. You don’t read from page one: you open the middle, see that “lantern” comes after “karma”, and ignore the whole first half. Then you open the middle of what’s left, and again. Each look throws away half of the pages that could still contain the word.' },
       { t: 'p', text: 'Binary search does exactly this on a sorted array. Compare the target with the middle element. If they’re equal, you’re done. If the target is bigger, it can only be to the right of the middle (everything on the left is smaller). If it’s smaller, it can only be to the left.' },
+      { t: 'halving', viz: 'binary-search', input: { array: [2, 5, 8, 12, 16, 23, 38, 45, 56, 72, 91], target: 38 }, caption: 'Looking for 38. Each check throws away about half of what’s left.' },
       { t: 'tip', tone: 'key', title: 'The one requirement', text: 'The array must be sorted (or, more generally, every element on the left must “fail” a test that every element on the right “passes”). Without that order, looking at the middle tells you nothing about the halves.' },
       {
         t: 'table',

@@ -4,7 +4,7 @@
  * The Java playground: write any Java program and run it, in the browser (or
  * on full Java where it's available, for Scanner input and the like).
  */
-import { use } from 'react'
+import { use, useEffect, useState } from 'react'
 
 import { JavaBlock } from '@/components/learn/Blocks'
 import { useActiveTime } from '@/components/learn/useLearn'
@@ -34,6 +34,17 @@ export default function Playground({ params }: { params: Promise<{ course: strin
   const course = findLearnCourse(slug)
   const navigate = useNavigate()
   useActiveTime(slug)
+  // "Open in playground" from a topic hands its program over for this one visit.
+  const [handed, setHanded] = useState<string | null>(null)
+  useEffect(() => {
+    try {
+      const code = window.sessionStorage.getItem('learn:playground')
+      if (code) {
+        window.sessionStorage.removeItem('learn:playground')
+        setHanded(code)
+      }
+    } catch {}
+  }, [])
   return (
     <div className="lg wide">
       <header className="lg-head">
@@ -43,7 +54,7 @@ export default function Playground({ params }: { params: Promise<{ course: strin
           <p>Write any Java and run it. <kbd>Ctrl</kbd> + <kbd>Enter</kbd> runs. Code runs in your browser; programs that read input with Scanner run on full Java{course ? '' : ''}.</p>
         </div>
       </header>
-      <JavaBlock code={START} title="Main.java" minHeight={420} />
+      <JavaBlock key={handed ? 'handed' : 'start'} code={handed ?? START} title="Main.java" minHeight={420} />
       <section className="lg-notes">
         <h2>What runs where</h2>
         <ul>
