@@ -4,9 +4,11 @@
 import Link from 'next/link'
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useAuth } from '@/components/AuthProvider'
 import BrandMark from '@/components/BrandMark'
 
 export function AuthLayout({ children }: { children: ReactNode }) {
+  const hosted = Boolean(useAuth().status?.hosted)
   return (
     <div className="auth-page">
       <section className="auth-hero" aria-hidden="false">
@@ -21,7 +23,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
             <li>Writes a resume for each job in LaTeX you can edit.</li>
             <li>Fills the application in a browser and stops for you before anything is sent.</li>
           </ul>
-          <p className="auth-foot">Everything stays on this computer.</p>
+          <p className="auth-foot">{hosted ? 'Your jobs, resumes and interviews are private to your account.' : 'Everything stays on this computer.'}</p>
         </div>
       </section>
       <main className="auth-main">

@@ -125,8 +125,8 @@ export default function SignupPage() {
         ) : (
           <AuthHeading
             title="Create your account"
-            sub={status?.signup_open && status.state === 'login'
-              ? 'Takes 30 seconds. Your jobs, resumes and interviews are private to your account.'
+            sub={status?.hosted
+              ?'Takes 30 seconds. Your jobs, resumes and interviews are private to your account.'
               : 'Takes 30 seconds. Everything stays on this computer.'}
           />
         )}

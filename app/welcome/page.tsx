@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 
+import { useAuth } from '@/components/AuthProvider'
 import { markOnboarded } from '@/components/OnboardingGate'
 import { ArrowRightIcon, CheckIcon, XIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
@@ -21,6 +22,8 @@ const SENIORITY: [string, string][] = [['intern', 'Internship'], ['new_grad', 'N
 export default function WelcomePage() {
   const navigate = useNavigate()
   const toast = useToast()
+  // The rest of the app sends new accounts here, so this is the only place they can sign out.
+  const { user, logout } = useAuth()
   const [step, setStep] = useState<Step>('upload')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -117,7 +120,15 @@ export default function WelcomePage() {
 
   return (
     <main className="wel">
-      <div className="wel-brand">Auto Apply</div>
+      <header className="wel-top">
+        <div className="wel-brand">Auto Apply</div>
+        {user && (
+          <p className="wel-who">
+            <span>Signed in as <b>{user.email}</b></span>
+            <button type="button" className="link-btn wel-signout" onClick={() => void logout()}>Sign out</button>
+          </p>
+        )}
+      </header>
 
       {(step === 'upload' || step === 'reading') && (
         <section className="wel-card wel-upload" aria-labelledby="wel-h">

@@ -1700,6 +1700,10 @@ span.pt-tab { cursor: default; }
 /* ---------- first-run setup (/welcome) ---------- */
 .wel { min-height: 100dvh; display: grid; align-content: start; justify-items: center; gap: 22px; padding: 40px 16px 64px; background: var(--bg); }
 .wel-brand { font-family: var(--display); font-weight: 600; font-size: 22px; letter-spacing: -0.01em; color: var(--text); }
+.wel-top { width: min(100%, 880px); display: grid; justify-items: center; gap: 6px; }
+.wel-who { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 10px; font-size: 13.5px; color: var(--dim); }
+.wel-who b { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.wel-signout { font-size: 13.5px; }
 .wel-card { width: min(100%, 880px); background: var(--surface); border: 1px solid var(--stroke); border-radius: 22px; padding: 36px 40px; box-shadow: 0 1px 2px rgba(40, 30, 10, 0.05), 0 18px 40px rgba(40, 30, 10, 0.06); }
 .wel-upload { width: min(100%, 640px); text-align: center; }
 .wel-card h1 { font-family: var(--display); font-weight: 600; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; color: var(--text); text-wrap: balance; }

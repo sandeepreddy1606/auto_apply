@@ -2,6 +2,7 @@ import { sessionFromRequest, setupState, signupOpen } from '@/lib/server/auth'
 import { authHandler } from '@/lib/server/auth-http'
 import { json } from '@/lib/server/http'
 import { loadOwner } from '@/lib/server/settings'
+import { isMultiUser } from '@/lib/server/tenant'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,5 +16,6 @@ export const GET = authHandler(async (req: Request) => {
     user: current?.user ?? null,
     email_reset: Boolean(smtp.host && smtp.username && smtp.password),
     signup_open: await signupOpen(),
+    hosted: isMultiUser(),
   })
 })

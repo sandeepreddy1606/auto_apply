@@ -49,6 +49,13 @@ describe('accounts', () => {
     assert.equal((await auth.getUser(B))?.role, 'member')
     assert.equal(await auth.signupOpen(), true)
     await assert.rejects(auth.signUp({ name: 'Again', email: 'asha@example.com', password: 'another long pass 9' }), /already exists/)
+    await assert.rejects(auth.signUp({ name: 'Again', email: ' ASHA@Example.com ', password: 'another long pass 9' }), /already exists/)
+    // Two sign-ups with one email at the same moment: one account, and a clear message for the other.
+    const both = await Promise.allSettled([1, 2].map((i) => auth.signUp({ name: `Twin ${i}`, email: 'twin@example.com', password: `twin long pass ${i}` })))
+    assert.equal(both.filter((r) => r.status === 'fulfilled').length, 1)
+    const lost = both.find((r) => r.status === 'rejected') as PromiseRejectedResult
+    assert.match(lost.reason.message, /already exists/)
+    assert.equal(lost.reason.status, 409)
   })
 
   test('no user, no data: forgetting the context throws instead of guessing', async () => {

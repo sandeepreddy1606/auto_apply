@@ -28,6 +28,8 @@ export interface AuthStatus {
   email_reset: boolean
   /** New accounts can be created (always on the hosted app). */
   signup_open?: boolean
+  /** The hosted (multi-user) app rather than a copy on your own computer. */
+  hosted?: boolean
 }
 
 export interface AuthSession {

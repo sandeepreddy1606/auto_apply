@@ -160,6 +160,9 @@ describe('auth: accounts and sessions', () => {
     assert.match(issued.code, /^\d{6}$/)
     const wrong = issued.code === '000000' ? '111111' : '000000'
     await assert.rejects(auth.resetPassword({ email: EMAIL, code: wrong, password: PW }), /isn.t right/)
+    // A weak new password is refused without using up the code.
+    await assert.rejects(auth.resetPassword({ email: EMAIL, code: issued.code, password: 'password123' }), /too common/)
+    await assert.rejects(auth.resetPassword({ email: EMAIL, code: issued.code, password: EMAIL.toUpperCase() }), /email as your password/)
     await auth.resetPassword({ email: EMAIL, code: issued.code, password: PW })
     await assert.rejects(auth.resetPassword({ email: EMAIL, code: issued.code, password: PW }), /expired|isn.t right/, 'single use')
     assert.ok(await auth.login(EMAIL, PW))

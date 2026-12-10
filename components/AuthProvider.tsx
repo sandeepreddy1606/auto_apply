@@ -6,7 +6,7 @@
  * otherwise redirects to the right one, remembering where you were going.
  */
 import { usePathname, useRouter } from 'next/navigation'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import type { AuthStatus, AuthUser, SignedIn } from '@/lib/api'
@@ -48,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [offline, setOffline] = useState(false)
+  const leaving = useRef(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -71,10 +72,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onUnauth = () => {
       setStatus((s) => (s && s.state === 'ready' ? { ...s, state: 'login', user: null } : s))
+      void refresh()
     }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauth)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauth)
-  }, [])
+  }, [refresh])
 
   const onAuthPage = isAuthRoute(pathname)
 
@@ -82,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!status) return
     if (status.state === 'ready') {
+      leaving.current = false
       // /signup and /forgot redirect themselves — they may still be showing a
       // one-time recovery code after you're signed in.
       if (pathname === '/login') router.replace(safeNext(new URLSearchParams(window.location.search).get('next')))
@@ -93,13 +96,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (status.state === 'login' && pathname === '/signup' && !status.signup_open) router.replace('/login')
       return
     }
-    const here = window.location.pathname + window.location.search
+    // A deliberate sign-out doesn't send the next person back to this page.
+    // (Cleared on the next sign-in, not here: the status re-read after signing out lands here too.)
+    const here = leaving.current ? '' : window.location.pathname + window.location.search
     const target = status.state === 'login' ? '/login' : '/signup'
     router.replace(here && here !== '/' ? `${target}?next=${encodeURIComponent(here)}` : target)
   }, [status, onAuthPage, pathname, router])
 
   const signedIn = useCallback((res: SignedIn) => {
-    setStatus((s) => ({ state: 'ready', user: res.user, email_reset: s?.email_reset ?? false }))
+    setStatus((s) => ({ state: 'ready', user: res.user, email_reset: s?.email_reset ?? false, hosted: s?.hosted }))
   }, [])
 
   const setUser = useCallback((u: AuthUser) => {
@@ -107,14 +112,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    leaving.current = true
     try {
       await api.logout()
     } catch {
       /* the cookie is cleared server-side when reachable; carry on locally */
     }
-    setStatus((s) => ({ state: 'login', user: null, email_reset: s?.email_reset ?? false }))
+    setStatus((s) => ({ state: 'login', user: null, email_reset: s?.email_reset ?? false, signup_open: s?.signup_open, hosted: s?.hosted }))
     router.replace('/login')
-  }, [router])
+    // Re-read what the signed-out screens should offer (is sign-up still open?).
+    void refresh()
+  }, [router, refresh])
 
   const nextPath = useCallback(() => safeNext(new URLSearchParams(window.location.search).get('next')), [])
 

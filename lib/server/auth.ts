@@ -256,11 +256,18 @@ async function insertMember(name: string, email: string, passwordHash: string): 
   const recoveryCode = newRecoveryCode()
   const recoveryHash = await hashPassword(normRecovery(recoveryCode))
   const now = sql.nowIso()
-  const id = await sql.insert(
-    `INSERT INTO users (email, name, password_hash, role, recovery_hash, created_at, updated_at, password_changed_at)
-     VALUES (?, ?, ?, 'member', ?, ?, ?, ?)`,
-    [email, name, passwordHash, recoveryHash, now, now, now],
-  )
+  let id: number
+  try {
+    id = await sql.insert(
+      `INSERT INTO users (email, name, password_hash, role, recovery_hash, created_at, updated_at, password_changed_at)
+       VALUES (?, ?, ?, 'member', ?, ?, ?, ?)`,
+      [email, name, passwordHash, recoveryHash, now, now, now],
+    )
+  } catch (e) {
+    // Two sign-ups with the same email at once: the unique index catches the second.
+    if (await userRowByEmail(email)) throw new AuthError(409, 'An account with this email already exists. Sign in instead.')
+    throw e
+  }
   return { user: (await getUser(id))!, recoveryCode }
 }
 
@@ -561,6 +568,10 @@ export async function resetPassword(input: {
   const keys = bucketKeys(input.email, input.meta?.ip)
   const wait = lockedFor(keys)
   if (wait) throw lockError(wait)
+  // Check the new password before using up the code, so a weak one can be retried
+  // with the same code. Only the typed email is used, so this reveals nothing.
+  const weak = passwordProblem(input.password, { email: normalizeEmail(input.email) })
+  if (weak) throw new AuthError(400, weak)
   const row = await userRowByEmail(input.email)
   const fail = (msg: string): never => {
     recordFailure(keys)
