@@ -161,7 +161,7 @@ export default function ForgotPage() {
           <details className="auth-help">
             <summary>Lost your recovery code too?</summary>
             <p>
-              On the computer running Auto Apply, open a terminal in the app folder and run{' '}
+              On the computer running Kadamly, open a terminal in the app folder and run{' '}
               <code>npm run auth:recover</code>. It prints a fresh recovery code for your account.
             </p>
           </details>

@@ -15,7 +15,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <div className="auth-hero-inner">
           <div className="auth-brand">
             <BrandMark className="auth-mark" />
-            <span>Auto Apply</span>
+            <span>kadamly</span>
           </div>
           <h2>It finds the job and fills the form. You press submit.</h2>
           <ul className="auth-points">
@@ -29,7 +29,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <main className="auth-main">
         <div className="auth-brand auth-brand-mobile">
           <BrandMark className="auth-mark" />
-          <span>Auto Apply</span>
+          <span>kadamly</span>
         </div>
         <div className="auth-panel">{children}</div>
       </main>
@@ -194,11 +194,11 @@ export function RecoveryCodeStep({ code, email, onDone }: { code: string; email:
     }
   }
   const download = () => {
-    const text = `Auto Apply recovery code\n\nAccount: ${email}\nCode: ${code}\n\nUse this on the "Forgot password?" page if you lose your password.\nIt works once; you'll get a new one after using it.\n`
+    const text = `Kadamly recovery code\n\nAccount: ${email}\nCode: ${code}\n\nUse this on the "Forgot password?" page if you lose your password.\nIt works once; you'll get a new one after using it.\n`
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = 'auto-apply-recovery-code.txt'
+    a.download = 'kadamly-recovery-code.txt'
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -227,7 +227,7 @@ export function RecoveryCodeStep({ code, email, onDone }: { code: string; email:
         <span>I’ve saved it somewhere safe (a password manager is ideal)</span>
       </label>
       <button type="button" className="btn primary auth-submit" disabled={!saved} onClick={onDone}>
-        Continue to Auto Apply
+        Continue to Kadamly
       </button>
     </div>
   )

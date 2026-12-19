@@ -5,6 +5,8 @@ export const binarySearch: Topic = {
   title: 'Binary search',
   summary: 'Find a value in a sorted array in about 20 steps instead of a million, and the one loop invariant that keeps it bug-free.',
   tagline: 'Halve it, then halve it again',
+  // log2(1,000,000) ≈ 19.9, so 20 halvings always reach one item.
+  hook: { big: '20 checks', small: 'are enough for a million sorted items.' },
   terms: [
     { term: 'Search space', def: 'The part of the array where the answer can still be: indices lo to hi.' },
     { term: 'mid', def: 'The middle index you check each step: lo + (hi − lo) / 2.' },

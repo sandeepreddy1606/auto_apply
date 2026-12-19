@@ -55,7 +55,7 @@ export function sectionsOf(t: StageProps['t']): Section[] {
 }
 
 export default function ReadStage(props: StageProps) {
-  const { t, slug, course, s, send, hint, next, complete, go, leave } = props
+  const { t, slug, course, s, send, hint, next, complete, go } = props
   const navigate = useNavigate()
   const sections = useMemo(() => sectionsOf(t), [t])
   const minutes = readMinutes(sections)
@@ -178,7 +178,7 @@ export default function ReadStage(props: StageProps) {
         </aside>
       </div>
       <Foot
-        back={{ label: 'Topic overview', onClick: leave }}
+        back={{ label: 'Topic overview', onClick: () => go('intro') }}
         text={pct >= 0.98 ? 'You’ve read it all' : `Scroll to read · ${Math.round(pct * 100)}% done`}
         next={next ? { label: `Next: ${next.label}`, onClick: () => void finish(), busy } : undefined}
       />

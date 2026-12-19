@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '@/components/AuthProvider'
+import BrandMark from '@/components/BrandMark'
 import { markOnboarded } from '@/components/OnboardingGate'
 import { ArrowRightIcon, CheckIcon, XIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
@@ -121,7 +122,7 @@ export default function WelcomePage() {
   return (
     <main className="wel">
       <header className="wel-top">
-        <div className="wel-brand">Auto Apply</div>
+        <div className="wel-brand"><BrandMark /> kadamly</div>
         {user && (
           <p className="wel-who">
             <span>Signed in as <b>{user.email}</b></span>

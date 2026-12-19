@@ -558,7 +558,6 @@ function Today({ slug, s, here, go }: { slug: string; s: Summary; here?: Topic; 
         ))}
       </div>
       <p className="cz-streak">
-        <FlameIcon />
         {streak ? (
           <span><b>{streak}-day streak.</b> {studied(day) ? `Come back tomorrow for ${streak + 1}.` : `Study today to make it ${streak + 1}.`}</span>
         ) : (
@@ -662,9 +661,6 @@ function Ring({ value, size, stroke, children }: { value: number; size: number; 
 
 const BellIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z" /><path d="M10 20.5a2.2 2.2 0 004 0" /></svg>
-)
-const FlameIcon = () => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2s5 4.5 5 10a5 5 0 01-10 0c0-2.4 1.3-4 2.5-5 .1 2 1 3 2 3.5C11 8 12 5 12 2z" /></svg>
 )
 const DiamondIcon = () => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9z" /></svg>

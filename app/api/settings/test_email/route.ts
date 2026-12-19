@@ -11,8 +11,8 @@ export const POST = handler(async (req: Request) => {
     await mailer.sendEmail(
       settings.smtp,
       body.to || '',
-      'Auto Apply - test email',
-      'This is a test email from your Auto Apply system. SMTP works!',
+      'Kadamly - test email',
+      'This is a test email from your Kadamly app. SMTP works!',
     )
   } catch (e) {
     throw new HttpError(400, (e as Error).message)

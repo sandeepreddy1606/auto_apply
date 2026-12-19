@@ -145,7 +145,7 @@ function Chrome({ children }: { children: ReactNode }) {
     <>
       <div className="shell">
         <div className="mobile-top">
-          <span className="brand"><BrandMark /> Auto Apply</span>
+          <span className="brand"><BrandMark /> kadamly</span>
           <span className="mt-actions">
             <button className="icon-btn" onClick={() => setPalette(true)} aria-label="Search">
               <SearchIcon />
@@ -158,7 +158,7 @@ function Chrome({ children }: { children: ReactNode }) {
       </div>
 
       <aside className="sidebar" aria-label="Main">
-        <div className="brand"><BrandMark /> Auto Apply</div>
+        <div className="brand"><BrandMark /> kadamly</div>
         <nav className="side-nav" aria-label="Main">
           {NAV.map((n) => {
             const b = badge(n.key)

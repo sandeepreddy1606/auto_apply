@@ -19,7 +19,7 @@ export interface StageProps {
   /** Goes up by one each time the learner presses Hint in the top bar. */
   hint: number
   /** Open another stage (and, for Test it, a problem). */
-  go: (stage: StageId | 'done', problem?: string) => void
+  go: (stage: StageId | 'done' | 'intro', problem?: string) => void
   /** Record a stage's steps as finished. */
   complete: (stage: StageId) => Promise<unknown>
   done: (stage: StageId) => boolean

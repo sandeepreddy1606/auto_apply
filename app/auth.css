@@ -11,7 +11,7 @@
 
 .auth-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
 .auth-brand-mobile { margin-bottom: 28px; }
-.auth-brand { font-family: var(--display); font-weight: 400; font-size: 21px; letter-spacing: 0; }
+.auth-brand { font-family: var(--display); letter-spacing: -0.03em; font-weight: 400; font-size: 21px; }
 .auth-mark { width: 26px; height: 11px; color: var(--gold-text); flex-shrink: 0; }
 .auth-hero .auth-mark { color: var(--zari); }
 
@@ -32,11 +32,11 @@
     mask: var(--temple-v) repeat-y left top / 8px 12px;
   }
   .auth-hero-inner { max-width: 470px; }
-  .auth-hero h2 { font-family: var(--display); font-weight: 400; font-size: 46px; line-height: 1.06; letter-spacing: 0; margin: 40px 0 30px; color: var(--shell-text); text-wrap: balance; }
+  .auth-hero h2 { font-family: var(--display); letter-spacing: -0.03em; font-weight: 400; font-size: 46px; line-height: 1.06; margin: 40px 0 30px; color: var(--shell-text); text-wrap: balance; }
   .auth-points { list-style: none; display: grid; gap: 0; border-top: 1px solid var(--shell-line); }
   .auth-points li { color: var(--shell-dim); font-size: 15.5px; line-height: 1.5; padding: 13px 0; border-bottom: 1px solid var(--shell-line); }
   .auth-foot { color: var(--shell-dim); font-size: 12.5px; margin-top: 40px; }
-  .auth-hero .auth-brand { color: var(--shell-text); font-family: var(--display); font-weight: 400; font-size: 22px; }
+  .auth-hero .auth-brand { color: var(--shell-text); font-family: var(--display); letter-spacing: -0.03em; font-weight: 400; font-size: 22px; }
   .auth-brand-mobile { display: none; }
 }
 
@@ -148,18 +148,18 @@
 .device-list b { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .device-list small { font-size: 12px; }
 /* Sage & clay: the sign-in side panel is the same flat sage as the sidebar. */
-.auth-brand, .auth-hero .auth-brand { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spacing: -0.01em; }
+.auth-brand, .auth-hero .auth-brand { font-family: var(--display); letter-spacing: -0.03em; font-weight: 600; font-size: 20px; }
 .auth-mark { width: 30px; height: 30px; padding: 10px 7px; border-radius: 9px; color: #fff; background: var(--accent); flex-shrink: 0; }
 @media (min-width: 960px) {
   .auth-hero { color: var(--shell-text); background: var(--shell); border-right: 1px solid var(--shell-line); }
   .auth-hero::after { display: none; }
   .auth-hero .auth-brand, .auth-hero h2 { color: var(--shell-text); }
-  .auth-hero h2 { font-family: var(--display); font-weight: 600; font-size: 42px; line-height: 1.1; letter-spacing: -0.02em; }
+  .auth-hero h2 { font-family: var(--display); letter-spacing: -0.03em; font-weight: 600; font-size: 42px; line-height: 1.1; }
   .auth-points { border-top-color: var(--shell-line); }
   .auth-points li { color: var(--shell-dim); border-bottom-color: var(--shell-line); font-size: 15px; }
   .auth-foot { color: var(--shell-dim); }
 }
-.auth-heading h1 { font-family: var(--display); font-weight: 600; letter-spacing: -0.015em; }
+.auth-heading h1 { font-family: var(--display); letter-spacing: -0.03em; font-weight: 600; }
 .side-signout:hover { background: var(--shell-2); }
 .side-user { border-top: 1px solid var(--shell-line); padding-top: 10px; margin: 0 -2px; }
 .side-user-main { padding: 4px 8px; color: var(--shell-text); }
@@ -167,3 +167,12 @@
 .side-user-text b { font-weight: 700; font-size: 13.5px; }
 
 .pill-now { font-size: 10.5px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 2px 8px; border-radius: 6px; }
+
+/* ---------- Kadamly: the staircase mark and a lower-case wordmark ---------- */
+.auth-brand, .auth-hero .auth-brand { font-family: var(--font); font-weight: 600; font-size: 22px; letter-spacing: -0.045em; }
+.auth-mark { width: 30px; height: 30px; padding: 0; border-radius: 0; background: none; display: block; }
+.auth-splash .auth-mark { width: 44px; height: 44px; }
+@media (min-width: 960px) {
+  .auth-hero h2 { font-weight: 600; letter-spacing: -0.035em; }
+}
+.side-signout:hover { background: var(--shell-2); }

@@ -287,7 +287,7 @@ export default function SecurityPage() {
 
         <div className="card">
           <h3>Sign out</h3>
-          <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>Sign out of Auto Apply on this device.</p>
+          <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>Sign out of Kadamly on this device.</p>
           <button className="btn danger" onClick={() => void logout()}>
             Sign out
           </button>

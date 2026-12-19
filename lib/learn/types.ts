@@ -132,6 +132,8 @@ export interface Topic {
   tagline?: string
   /** Words the reading uses, defined in a line each. */
   terms?: { term: string; def: string }[]
+  /** The one fact the topic start screen leads with, e.g. "20 checks" / "are enough for a million sorted items." */
+  hook?: { big: string; small: string }
   minutes: number
   difficulty: Difficulty
   /** Topics to know first (soft: recommended, never locked). */

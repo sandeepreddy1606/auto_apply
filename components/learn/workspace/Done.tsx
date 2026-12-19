@@ -4,9 +4,8 @@
  * A topic, finished: what you did (problems, first tries, the quiz), where it
  * leaves the module, today's goal and streak, and what to do next (the daily
  * problem, a missed problem, or the next topic). Before mastery it says what's
- * still missing instead.
+ * still missing instead. It celebrates with words and numbers: no confetti.
  */
-import { useMemo } from 'react'
 
 import { ArrowRightIcon, CheckIcon, ChevronLeft, TargetIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
@@ -16,7 +15,6 @@ import type { LModule } from '@/lib/learn'
 import { DIFF_LABEL } from './shared'
 import type { StageProps } from './shared'
 
-const COLORS = ['#b4552e', '#e9a47f', '#7c9a5c', '#a9c487', '#d9a520', '#3c5d78']
 
 function itemsOf(m: LModule) {
   const byId = new Map(m.topics.map((t) => [t.id, t]))
@@ -45,9 +43,6 @@ export default function Done({ t, slug, course, s, go }: StageProps) {
     if (g > 0) goal = g
   } catch {}
   const today = Math.round((s?.stats.todayMs ?? 0) / 60_000)
-  const confetti = useMemo(() => Array.from({ length: 42 }, (_, i) => ({
-    left: Math.random() * 100, top: Math.random() * 30, rot: Math.random() * 360, delay: Math.random() * 0.6, color: COLORS[i % COLORS.length],
-  })), [])
 
   if (!s) return <div className="td" aria-busy="true" />
   if (!m?.mastered) {
@@ -70,9 +65,6 @@ export default function Done({ t, slug, course, s, go }: StageProps) {
 
   return (
     <div className="td">
-      <div className="td-confetti" aria-hidden="true">
-        {confetti.map((c, i) => <i key={i} style={{ left: `${c.left}%`, top: `${c.top}%`, background: c.color, transform: `rotate(${c.rot}deg)`, animationDelay: `${c.delay}s` }} />)}
-      </div>
       <section className="td-card" aria-labelledby="td-h">
         <div className="td-head">
           <span className="td-check" aria-hidden="true"><CheckIcon /></span>
@@ -90,7 +82,6 @@ export default function Done({ t, slug, course, s, go }: StageProps) {
           <span>{mastered} of {items.length} topics</span>
         </div>
         <p className={`td-goal ${today >= goal ? 'hit' : ''}`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2s5 4.5 5 10a5 5 0 01-10 0c0-2.4 1.3-4 2.5-5 .1 2 1 3 2 3.5C11 8 12 5 12 2z" /></svg>
           {today >= goal ? <><b>Today’s goal hit: {today} of {goal} min.</b> Your streak is now {s?.stats.streak ?? 1} {s?.stats.streak === 1 ? 'day' : 'days'}.</> : <><b>{today} of {goal} min today.</b> Your streak: {s?.stats.streak ?? 0} {s?.stats.streak === 1 ? 'day' : 'days'}.</>}
         </p>
         <div className="td-next">

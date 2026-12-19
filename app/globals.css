@@ -1,171 +1,180 @@
 /* ==========================================================================
-   Auto Apply design system: "Sage & clay"
+   Kadamly design system
    --------------------------------------------------------------------------
-   Earthy and calm, after Aesop and Kinfolk: a cream page, a sage-green
-   sidebar, and colour that always means something:
-     clay (terracotta)  what you can do: buttons, links, where you are
-     olive              a good match: scores, skills you have
-     ochre              waiting on you
-     brick              a problem
-   No gradients, no glows. Fraunces (a soft serif) for titles, DM Sans for
-   everything else. Light and dark follow the OS or the toggle
-   (html[data-theme]). Every pair used for text is >= 4.5:1.
+   Quiet and precise, after ChatGPT, Perplexity and Apple: one sans-serif
+   (Inter) with tight headline tracking, grey does most of the work, and
+   colour only for the one action that matters.
+     indigo (light) / blue (dark)   what you can do: buttons, links, where you are
+     green                          done, a good match
+     amber                          waiting on you
+     red                            a problem
+   No serif, no glows, no emoji. JetBrains Mono for code. Light and dark
+   follow the OS or the toggle (html[data-theme]). Every pair used for text
+   is >= 4.5:1.
    ========================================================================== */
 
-@import '@fontsource/fraunces/500.css';
-@import '@fontsource/fraunces/600.css';
-@import '@fontsource/dm-sans/400.css';
-@import '@fontsource/dm-sans/500.css';
-@import '@fontsource/dm-sans/600.css';
-@import '@fontsource/dm-sans/700.css';
+@import '@fontsource-variable/inter/opsz.css';
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;
-  --bg: #f7f4ee;              /* cream */
-  --surface: #fffdf9;
-  --surface-2: #fbf8f2;
-  --surface-3: #f0ebe1;
-  --raised: #fffdf9;
-  --stroke: #e7e0d3;
-  --stroke-2: #d9d0c0;
-  --stroke-3: #b8ad99;
-  --text: #2a2a24;            /* olive-black */
-  --text-2: #45443b;
-  --dim: #66645a;
-  --dim-2: #6c6a5f;
-  --accent: #b4552e;          /* clay: what acts */
-  --accent-strong: #9a4524;
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-2: #fafafb;
+  --surface-3: #eeeef1;
+  --raised: #ffffff;
+  --stroke: #e5e5ea;
+  --stroke-2: #d2d2d7;
+  --stroke-3: #aeaeb2;
+  --text: #1d1d1f;
+  --text-2: #3a3a3c;
+  --dim: #6e6e73;
+  --dim-2: #6e6e73;
+  --accent: #4f46e5;          /* indigo: what acts */
+  --accent-strong: #4338ca;
   --accent-ink: #ffffff;
-  --accent-text: #a14a26;
-  --accent-soft: rgba(180, 85, 46, 0.09);
+  --accent-text: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.08);
   --on-green: #ffffff;
-  --zari: #5e7b3a;            /* olive: a good match */
-  --zari-soft: rgba(94, 123, 58, 0.14);
+  --zari: #4e7a3a;            /* green: done, a good match */
+  --zari-soft: rgba(78, 122, 58, 0.12);
   --zari-ink: #ffffff;
-  --gold-text: #4d6a2c;
-  --brand: #b4552e;
-  --mark: #5e7b3a;
-  --mark-soft: rgba(94, 123, 58, 0.14);
+  --gold-text: #3f6b2f;
+  --brand: #4f46e5;
+  --mark: #4e7a3a;
+  --mark-soft: rgba(78, 122, 58, 0.12);
   --mark-ink: #ffffff;
-  --shell: #dce2d5;           /* sage sidebar */
-  --shell-2: #d2dacb;
-  --shell-text: #26291f;
-  --shell-dim: #4f5646;
-  --shell-line: rgba(38, 41, 31, 0.11);
-  --focus: rgba(180, 85, 46, 0.4);
-  --green: #4d6a2c;
-  --amber: #8f6410;           /* ochre */
-  --red: #a8361f;             /* brick */
-  --blue: #3c5d78;
-  --purple: #6e4a63;
-  --shadow-sm: 0 1px 2px rgba(60, 50, 30, 0.06);
-  --shadow-md: 0 2px 4px rgba(60, 50, 30, 0.05), 0 10px 26px rgba(60, 50, 30, 0.08);
-  --shadow-lg: 0 24px 60px rgba(60, 50, 30, 0.18);
-  --glass: rgba(255, 253, 249, 0.94);
-  --overlay: rgba(42, 42, 36, 0.4);
-  --code-bg: #1f201b;
-  --code-gutter: #25261f;
+  --shell: #f0f0f3;           /* sidebar */
+  --shell-2: #e6e6ea;
+  --shell-text: #1d1d1f;
+  --shell-dim: #6e6e73;
+  --shell-line: rgba(29, 29, 31, 0.08);
+  --focus: rgba(79, 70, 229, 0.4);
+  --green: #3f6b2f;
+  --amber: #8a5a00;
+  --red: #c0362c;
+  --blue: #2f5d8a;
+  --purple: #6d4bb5;
+  --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.05);
+  --shadow-md: 0 1px 2px rgba(16, 16, 24, 0.04), 0 8px 24px rgba(16, 16, 24, 0.06);
+  --shadow-lg: 0 24px 60px rgba(16, 16, 24, 0.16);
+  --glass: rgba(255, 255, 255, 0.94);
+  --overlay: rgba(29, 29, 31, 0.4);
+  --code-bg: #1c1c1f;
+  --code-gutter: #232327;
   --r-lg: 12px;
   --r-md: 10px;
   --r-sm: 8px;
-  --font: 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --display: 'Fraunces', Georgia, 'Times New Roman', serif;
-  --mono: 'Cascadia Code', 'SF Mono', Consolas, ui-monospace, monospace;
+  --font: 'Inter Variable', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --display: var(--font);
+  --mono: 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, ui-monospace, monospace;
   --card: var(--surface);
   --card-2: var(--surface-2);
 }
 
+/* Dark: "Midnight". Kept in two places (OS preference and the toggle). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
   color-scheme: dark;
-  --bg: #1b1c18;
-  --surface: #23241f;
-  --surface-2: #292a24;
-  --surface-3: #31322b;
-  --raised: #292a24;
-  --stroke: #36372f;
-  --stroke-2: #45463c;
-  --stroke-3: #626354;
-  --text: #eeebe2;
-  --text-2: #d6d2c6;
-  --dim: #a9a696;
-  --dim-2: #a19e8e;
-  --accent: #e07a50;
-  --accent-strong: #ea8f69;
-  --accent-ink: #1e0e06;
-  --accent-text: #eb9370;
-  --accent-soft: rgba(224, 122, 80, 0.13);
-  --on-green: #151a0c;
-  --zari: #a3c46e;
-  --zari-soft: rgba(163, 196, 110, 0.15);
-  --zari-ink: #151a0c;
-  --gold-text: #b4d47f;
-  --brand: #e07a50;
-  --mark: #a3c46e;
-  --mark-soft: rgba(163, 196, 110, 0.16);
-  --mark-ink: #151a0c;
-  --shell: #20261e;
-  --shell-2: #262d23;
-  --shell-text: #eeebe2;
-  --shell-dim: #aab39f;
-  --shell-line: rgba(238, 235, 226, 0.09);
-  --focus: rgba(224, 122, 80, 0.5);
-  --green: #a3c46e;
+  --bg: #0b0d10;
+  --surface: #14171c;
+  --surface-2: #181b21;
+  --surface-3: #1f232a;
+  --raised: #181b21;
+  --stroke: #23272f;
+  --stroke-2: #2f343e;
+  --stroke-3: #4a505c;
+  --text: #eceff3;
+  --text-2: #c9ced6;
+  --dim: #8a919c;
+  --dim-2: #949ba6;
+  --accent: #2f6be0;
+  --accent-strong: #4a80ea;
+  --accent-ink: #ffffff;
+  --accent-text: #7ea6f5;
+  --accent-soft: rgba(47, 107, 224, 0.16);
+  --on-green: #0c1a0d;
+  --zari: #6fb26b;
+  --zari-soft: rgba(111, 178, 107, 0.15);
+  --zari-ink: #0c1a0d;
+  --gold-text: #8fcb8a;
+  --brand: #2f6be0;
+  --mark: #6fb26b;
+  --mark-soft: rgba(111, 178, 107, 0.16);
+  --mark-ink: #0c1a0d;
+  --shell: #0e1014;
+  --shell-2: #181b21;
+  --shell-text: #eceff3;
+  --shell-dim: #8a919c;
+  --shell-line: rgba(236, 239, 243, 0.07);
+  --focus: rgba(47, 107, 224, 0.55);
+  --green: #8fcb8a;
   --amber: #e2b85f;
-  --red: #f08a72;
-  --blue: #9db8cf;
-  --purple: #d1a9c4;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --glass: rgba(35, 36, 31, 0.94);
-  --overlay: rgba(0, 0, 0, 0.55);
+  --red: #f2877a;
+  --blue: #8db4f0;
+  --purple: #b9a3f0;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 30px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --glass: rgba(20, 23, 28, 0.94);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --code-bg: #101216;
+  --code-gutter: #14171c;
   }
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #1b1c18;
-  --surface: #23241f;
-  --surface-2: #292a24;
-  --surface-3: #31322b;
-  --raised: #292a24;
-  --stroke: #36372f;
-  --stroke-2: #45463c;
-  --stroke-3: #626354;
-  --text: #eeebe2;
-  --text-2: #d6d2c6;
-  --dim: #a9a696;
-  --dim-2: #a19e8e;
-  --accent: #e07a50;
-  --accent-strong: #ea8f69;
-  --accent-ink: #1e0e06;
-  --accent-text: #eb9370;
-  --accent-soft: rgba(224, 122, 80, 0.13);
-  --on-green: #151a0c;
-  --zari: #a3c46e;
-  --zari-soft: rgba(163, 196, 110, 0.15);
-  --zari-ink: #151a0c;
-  --gold-text: #b4d47f;
-  --brand: #e07a50;
-  --mark: #a3c46e;
-  --mark-soft: rgba(163, 196, 110, 0.16);
-  --mark-ink: #151a0c;
-  --shell: #20261e;
-  --shell-2: #262d23;
-  --shell-text: #eeebe2;
-  --shell-dim: #aab39f;
-  --shell-line: rgba(238, 235, 226, 0.09);
-  --focus: rgba(224, 122, 80, 0.5);
-  --green: #a3c46e;
+  --bg: #0b0d10;
+  --surface: #14171c;
+  --surface-2: #181b21;
+  --surface-3: #1f232a;
+  --raised: #181b21;
+  --stroke: #23272f;
+  --stroke-2: #2f343e;
+  --stroke-3: #4a505c;
+  --text: #eceff3;
+  --text-2: #c9ced6;
+  --dim: #8a919c;
+  --dim-2: #949ba6;
+  --accent: #2f6be0;
+  --accent-strong: #4a80ea;
+  --accent-ink: #ffffff;
+  --accent-text: #7ea6f5;
+  --accent-soft: rgba(47, 107, 224, 0.16);
+  --on-green: #0c1a0d;
+  --zari: #6fb26b;
+  --zari-soft: rgba(111, 178, 107, 0.15);
+  --zari-ink: #0c1a0d;
+  --gold-text: #8fcb8a;
+  --brand: #2f6be0;
+  --mark: #6fb26b;
+  --mark-soft: rgba(111, 178, 107, 0.16);
+  --mark-ink: #0c1a0d;
+  --shell: #0e1014;
+  --shell-2: #181b21;
+  --shell-text: #eceff3;
+  --shell-dim: #8a919c;
+  --shell-line: rgba(236, 239, 243, 0.07);
+  --focus: rgba(47, 107, 224, 0.55);
+  --green: #8fcb8a;
   --amber: #e2b85f;
-  --red: #f08a72;
-  --blue: #9db8cf;
-  --purple: #d1a9c4;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.25), 0 12px 30px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --glass: rgba(35, 36, 31, 0.94);
-  --overlay: rgba(0, 0, 0, 0.55);
+  --red: #f2877a;
+  --blue: #8db4f0;
+  --purple: #b9a3f0;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 30px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --glass: rgba(20, 23, 28, 0.94);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --code-bg: #101216;
+  --code-gutter: #14171c;
 }
 
 /* Score bar segments and the nav marker, as masks that take any colour. */
@@ -198,6 +207,8 @@ body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  /* Plain characters in code: no "<=" drawn as one glyph. */
+  font-variant-ligatures: no-contextual;
   min-height: 100vh;
   transition: background-color 0.2s ease;
 }
@@ -206,9 +217,9 @@ body {
 button { font-family: inherit; }
 /* One family; hierarchy from weight and size. Titles are semibold and set
    a little tight. */
-h1 { font-family: var(--display); font-weight: 600; letter-spacing: -0.022em; }
+h1 { font-family: var(--display); letter-spacing: -0.03em; font-weight: 600; }
 h2, h3, h4 { font-family: var(--font); font-weight: 600; letter-spacing: -0.012em; }
-.display { font-family: var(--display); font-weight: 600; }
+.display { font-family: var(--display); letter-spacing: -0.03em; font-weight: 600; }
 a, .link-btn {
   color: var(--accent-text);
   text-decoration: underline;
@@ -311,7 +322,7 @@ code {
 .card-head .card-link { font-size: 12.5px; font-weight: 550; color: var(--dim); background: none; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; }
 .card-head .card-link:hover { color: var(--text); }
 .card-head .card-link svg { width: 14px; height: 14px; }
-.big-num { font-family: var(--display); font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.big-num { font-family: var(--display); letter-spacing: -0.03em; font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* ---------- buttons ---------- */
 .btn {
@@ -321,7 +332,7 @@ code {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--stroke-2);
-  border-radius: var(--r-sm);
+  border-radius: 999px;
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -334,7 +345,7 @@ code {
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn svg { width: 15px; height: 15px; }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
-.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: transparent; box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 70%, transparent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: transparent; }
 .btn.success { background: var(--green); border-color: transparent; color: var(--on-green); }
 .btn.success:hover:not(:disabled) { background: color-mix(in srgb, var(--green) 88%, #000); border-color: transparent; }
 .btn.danger { color: var(--red); }
@@ -342,7 +353,7 @@ code {
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--dim); }
 .btn.ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: transparent; }
 .btn:disabled { opacity: 1; cursor: not-allowed; background: var(--surface-2); border-color: var(--stroke); color: var(--dim-2); box-shadow: none; }
-.btn.sm { height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: 8px; }
+.btn.sm { height: 30px; padding: 0 12px; font-size: 12.5px; border-radius: 999px; }
 .btn.lg { height: 42px; padding: 0 18px; font-size: 14.5px; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; font-size: inherit; cursor: pointer; font-weight: 600; }
 

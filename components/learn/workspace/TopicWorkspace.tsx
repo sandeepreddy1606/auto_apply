@@ -2,11 +2,11 @@
 
 /**
  * Inside a topic: a workspace with five stages (Read, Watch it run, Write it,
- * Test it, Quiz) and a summary when it's done. The top bar shows where you
- * are, the time left, your notes and a hint; each stage has its own bottom bar
- * with the way back and the way on. The stage is in the address
- * (?step=read|watch|write|test|quiz|done, or one of the ten step ids), so a
- * refresh or a link lands on it.
+ * Test it, Quiz), a start screen before you begin, and a summary when it's
+ * done. The top bar shows where you are, the time left, your notes and a
+ * hint; each stage has its own bottom bar with the way back and the way on.
+ * The stage is in the address (?step=intro|read|watch|write|test|quiz|done,
+ * or one of the ten step ids), so a refresh or a link lands on it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -20,6 +20,7 @@ import type { StageId } from '@/lib/learn/stages'
 
 import { TestStage, WriteStage } from './CodeStages'
 import Done from './Done'
+import Intro from './Intro'
 import QuizStage from './QuizStage'
 import ReadStage, { readMinutes, sectionsOf } from './ReadStage'
 import { store } from './shared'
@@ -32,7 +33,7 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
   const navigate = useNavigate()
   const { summary: s, send } = useLearn(slug)
   useActiveTime(slug)
-  const [stage, setStage] = useState<StageId | 'done' | null>(problemId ? 'test' : null)
+  const [stage, setStage] = useState<StageId | 'done' | 'intro' | null>(problemId ? 'test' : null)
   const [problem, setProblem] = useState<string | undefined>(problemId)
   const [hint, setHint] = useState(0)
   const [notesOpen, setNotesOpen] = useState(false)
@@ -48,16 +49,19 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
     return stepsIn(t, st).every((x) => x === 'master' || doneSteps.has(x))
   }, [stages, t, doneSteps, mastered, s])
 
-  // Where to open: the address, else the first stage not done (or the summary, once mastered).
+  // Where to open: the address, else the start screen for a topic not begun, the
+  // first stage not done, or the summary once mastered.
   useEffect(() => {
     if (!t || stage !== null) return
     const q = new URLSearchParams(window.location.search)
+    if (q.get('step') === 'intro') return setStage('intro')
     const asked = stageFor(q.get('step'))
     if (q.get('p')) setProblem(q.get('p')!)
     if (asked) return setStage(asked)
     if (!s) return
-    setStage(mastered ? 'done' : stages.find((x) => !isDone(x.id))?.id ?? 'read')
-  }, [t, s, stage, stages, mastered, isDone])
+    const begun = doneSteps.size > 0 || s.rows[t.id]?.quizBest != null
+    setStage(mastered ? 'done' : !begun ? 'intro' : stages.find((x) => !isDone(x.id))?.id ?? 'read')
+  }, [t, s, stage, stages, mastered, isDone, doneSteps])
 
   useEffect(() => {
     if (t) void send({ type: 'visit', topic: t.id }).catch(() => {})
@@ -74,7 +78,7 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
     )
   }
 
-  const go = (to: StageId | 'done', p?: string) => {
+  const go = (to: StageId | 'done' | 'intro', p?: string) => {
     setStage(to)
     if (to === 'test') setProblem(p ?? problem)
     const url = `/learn/${slug}/${t.id}?step=${to}${to === 'test' && (p ?? problem) ? `&p=${p ?? problem}` : ''}`
@@ -101,6 +105,7 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
     next: at >= 0 && at < stages.length - 1 ? { id: stages[at + 1].id, label: stages[at + 1].label } : undefined,
   }
   if (stage === 'done') return <Done {...props} />
+  if (stage === 'intro') return <Intro {...props} stages={stages.map(({ id, label }) => ({ id, label }))} />
 
   const all = stepsOf(t)
   const doneN = all.filter((x) => doneSteps.has(x) || (x === 'master' && mastered)).length

@@ -1,12 +1,12 @@
 {
-  "name": "Auto Apply",
-  "short_name": "Auto Apply",
-  "description": "Jobs from the career pages you watch — tailor, apply and track.",
+  "name": "Kadamly",
+  "short_name": "Kadamly",
+  "description": "Step by step to the offer: jobs from the career pages you watch, tailored resumes, interview practice and courses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#f5f5f7",
+  "theme_color": "#4f46e5",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable" }

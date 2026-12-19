@@ -73,7 +73,7 @@ export default function StaleGuard() {
   if (!stale) return null
   return (
     <div className="stale-bar" role="status">
-      <span>Auto Apply was updated. Reload to use the new version.</span>
+      <span>Kadamly was updated. Reload to use the new version.</span>
       <button className="btn sm primary" onClick={() => window.location.reload()}>Reload</button>
     </div>
   )

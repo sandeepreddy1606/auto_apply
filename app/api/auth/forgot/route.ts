@@ -24,8 +24,8 @@ export const POST = authHandler(async (req: Request) => {
       await sendEmail(
         smtp,
         issued.user.email,
-        `Your Auto Apply reset code: ${issued.code}`,
-        `Hi ${issued.user.name || 'there'},\n\nYour code to reset your Auto Apply password is:\n\n    ${issued.code}\n\nIt expires in 15 minutes. If you didn’t ask for this, ignore this email — your password hasn’t changed.\n`,
+        `Your Kadamly reset code: ${issued.code}`,
+        `Hi ${issued.user.name || 'there'},\n\nYour code to reset your Kadamly password is:\n\n    ${issued.code}\n\nIt expires in 15 minutes. If you didn’t ask for this, ignore this email — your password hasn’t changed.\n`,
       )
     } catch (e) {
       console.error('[autoapply.auth] reset email failed:', e)

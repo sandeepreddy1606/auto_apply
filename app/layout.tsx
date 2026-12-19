@@ -12,16 +12,16 @@ import './learn-topic.css'
 import './auth.css'
 
 export const metadata: Metadata = {
-  title: 'Auto Apply',
-  description: 'Automated job-application dashboard',
+  title: 'Kadamly',
+  description: 'Step by step to the offer: jobs, tailored resumes, interview practice and courses.',
   manifest: '/manifest.webmanifest',
   icons: { icon: '/icon.svg' },
 }
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#1b1c18' },
-    { media: '(prefers-color-scheme: light)', color: '#f7f4ee' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b0d10' },
+    { media: '(prefers-color-scheme: light)', color: '#f5f5f7' },
   ],
   width: 'device-width',
   initialScale: 1,

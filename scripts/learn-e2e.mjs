@@ -97,6 +97,10 @@ try {
   // ---------- a topic, stage by stage ----------
   await pg.click('.cz-hero .cz-continue')
   await pg.waitForURL(/\/learn\/dsa-java\/binary-search/)
+  // A topic not begun opens on its start screen: goals, the five steps, one way in.
+  await pg.waitForSelector('.ti-main')
+  check('Start screen: goals, five steps with minutes, the way in', (await pg.$$('.ti-goals li')).length >= 1 && (await pg.$$('.ti-steps li')).length === 5 && /Start with Read/.test(await pg.$eval('.ti-cta', (e) => e.textContent)))
+  await pg.click('.ti-cta')
   await pg.waitForSelector('.tw-article')
   check('Read: the article, on this page, key terms and goals', (await pg.$$('.tw-toc li')).length >= 5 && (await pg.$$('.tw-terms > div')).length >= 3 && (await pg.$$('.tw-goals li')).length >= 5)
   check('Read: the halving figure shows each check', (await pg.$$('.lc-halving-row')).length >= 2)

@@ -153,7 +153,7 @@ export default function JobDetailView({ id, onChanged }: { id: number; onChanged
 
       {job.keywords && (job.keywords.required.length > 0 || job.keywords.preferred.length > 0) && (
         <div style={{ marginBottom: 12 }}>
-          <div className="small muted" style={{ marginBottom: 6 }}>Skills in this job. Gold ones are on your resume.</div>
+          <div className="small muted" style={{ marginBottom: 6 }}>Skills in this job. Green ones are on your resume.</div>
           <div className="kw">
             {[...job.keywords.required, ...job.keywords.preferred].map((k) => (
               <span key={k} className={b?.skills_have.includes(k) ? 'have' : 'miss'}>

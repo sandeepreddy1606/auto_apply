@@ -118,7 +118,7 @@ export default function SignupPage() {
           <>
             <AuthHeading
               title="Upgrade your sign-in"
-              sub="Auto Apply now uses an email and password, with a way to recover your account. Your jobs, resumes and settings stay exactly as they are."
+              sub="Kadamly now uses an email and password, with a way to recover your account. Your jobs, resumes and settings stay exactly as they are."
             />
             <Banner kind="info">Enter the dashboard password you use today, then add your name and email.</Banner>
           </>
