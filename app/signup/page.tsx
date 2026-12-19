@@ -37,6 +37,12 @@ export default function SignupPage() {
   const [errs, setErrs] = useState<Errs>({})
   const [done, setDone] = useState<SignedIn | null>(null)
 
+  // A role picked on the landing page (?role=) is kept for the welcome step.
+  useEffect(() => {
+    const role = (new URLSearchParams(window.location.search).get('role') ?? '').trim().slice(0, 60)
+    try { if (role) window.sessionStorage.setItem('kadamly.role', role) } catch {}
+  }, [])
+
   /** Editing a field clears its error (and the banner). */
   const edit = (key: keyof Errs, set: (v: string) => void) => (v: string) => {
     set(v)

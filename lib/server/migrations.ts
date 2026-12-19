@@ -512,6 +512,28 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       )`)
     },
   },
+  {
+    id: 16,
+    name: 'landing page: enquiries from companies (the "For companies" form)',
+    async up({ d, pk }) {
+      // Not user data: one list for the whole site, read by the owner only.
+      await d.run(`CREATE TABLE IF NOT EXISTS contact_requests (
+        id ${pk},
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        company TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT '',
+        topics TEXT NOT NULL DEFAULT '[]',
+        size TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL DEFAULT '',
+        ip TEXT,
+        user_agent TEXT,
+        created_at TEXT NOT NULL,
+        handled_at TEXT
+      )`)
+      await d.run('CREATE INDEX IF NOT EXISTS idx_contact_requests_created ON contact_requests(created_at)')
+    },
+  },
 ]
 
 /** Tables whose rows belong to one user. */

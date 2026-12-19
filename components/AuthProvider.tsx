@@ -90,6 +90,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (pathname === '/login') router.replace(safeNext(new URLSearchParams(window.location.search).get('next')))
       return
     }
+    // Signed out at the home address: the landing page (app/page.tsx), not a redirect.
+    if (pathname === '/') return
     if (onAuthPage) {
       // Send you to the screen that matches the app's state.
       if (status.state !== 'login' && pathname === '/login') router.replace('/signup')
@@ -132,13 +134,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   let body: ReactNode
-  if (onAuthPage) body = status ? children : <Splash offline={offline} />
+  // The home address decides for itself: the landing page signed out, the Overview signed in.
+  if (pathname === '/') body = children
+  else if (onAuthPage) body = status ? children : <Splash offline={offline} />
   else body = status?.state === 'ready' ? children : <Splash offline={offline} />
 
   return <AuthContext.Provider value={value}>{body}</AuthContext.Provider>
 }
 
-function Splash({ offline }: { offline: boolean }) {
+export function Splash({ offline }: { offline: boolean }) {
   return (
     <div className="auth-splash" aria-busy="true">
       <BrandMark className="auth-mark" />

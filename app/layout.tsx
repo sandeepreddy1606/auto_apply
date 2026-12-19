@@ -10,6 +10,7 @@ import './courses-home.css'
 import './learn-home.css'
 import './learn-topic.css'
 import './auth.css'
+import './landing.css'
 
 export const metadata: Metadata = {
   title: 'Kadamly',

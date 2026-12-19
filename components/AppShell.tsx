@@ -53,7 +53,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
 /** Sign-in pages and first-run setup render full-screen, without the sidebar and tab bar. */
 function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  const { status } = useAuth()
   if (isAuthRoute(pathname) || pathname === '/welcome') return <>{children}</>
+  // The landing page (signed out at /) is the whole window too.
+  if (pathname === '/' && status?.state !== 'ready') return <>{children}</>
   return (
     <>
       <OnboardingGate />

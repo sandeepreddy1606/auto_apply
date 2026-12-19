@@ -45,7 +45,10 @@ export default function WelcomePage() {
   const load = (d: Draft) => {
     setDraft(d)
     setMe({ name: d.resume.name, email: d.resume.email, phone: d.resume.phone, location: d.resume.location })
-    setRoles(d.suggestions.roles)
+    // The role picked on the landing page comes first.
+    let wanted = ''
+    try { wanted = window.sessionStorage.getItem('kadamly.role') ?? '' } catch {}
+    setRoles(wanted && !d.suggestions.roles.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? [wanted, ...d.suggestions.roles] : d.suggestions.roles)
     setSeniority(d.suggestions.seniority)
     setLocations(d.suggestions.locations)
     setPicked(new Set(d.suggestions.companies.slice(0, 8).map((c) => c.url)))

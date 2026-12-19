@@ -24,6 +24,8 @@ const PUBLIC_API = new Set([
   '/api/auth/forgot',
   '/api/auth/reset',
   '/api/auth/logout',
+  // The landing page's company enquiry form (POST only; reading them needs the owner's session).
+  '/api/contact',
 ])
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])

@@ -139,6 +139,7 @@ export default function SettingsHubPage() {
               sub={settings ? (smtpReady ? settings.smtp.username : 'Optional. Lets “Forgot password” email you a code') : '…'}
             />
             <Row to="/settings/security" title="Account and security" sub="Email, password, devices and signing out" />
+            {owner && <Row to="/settings/enquiries" title="Company enquiries" sub="Messages from the “For companies” form on the landing page" />}
           </div>
 
           <h2 style={{ marginTop: 30 }}>Appearance</h2>
