@@ -17,7 +17,7 @@ import JavaEditor from '@/components/learn/JavaEditor'
 import VizPlayer from '@/components/learn/VizPlayer'
 import { BulbIcon, ExternalIcon, PauseIcon, PlayIcon, RestartIcon, StepBackIcon, StepForwardIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
-import type { Block } from '@/lib/learn'
+import type { PublicBlock as Block } from '@/lib/learn/public'
 import { javaOf } from '@/lib/learn/viz'
 import type { ArrayState, VizStep } from '@/lib/learn/viz'
 import { TRACERS } from '@/lib/learn/viz/tracers'
@@ -72,7 +72,7 @@ export default function WatchStage(props: StageProps) {
   const foot = (
     <Foot
       back={prev ? { label: prev.label, onClick: () => go(prev.id) } : undefined}
-      text={guided ? <span className="tw-keys">Shortcuts: <kbd>←</kbd><kbd>→</kbd> step · <kbd>Space</kbd> play · <kbd>1</kbd><kbd>2</kbd> answer</span> : 'Play it, then step through it yourself'}
+      text={guided ? <span className="tw-keys">Shortcuts: <kbd>←</kbd><kbd>→</kbd> step · <kbd>Space</kbd> play · <kbd>1</kbd><kbd>2</kbd> answer</span> : visual.some((b) => b.t === 'viz') ? 'Play it, then step through it yourself' : 'Follow it row by row, then answer the check'}
       next={next ? { label: `Next: ${next.label}`, onClick: () => void finish(), disabled: guided && !reached, busy } : undefined}
     />
   )
@@ -84,7 +84,7 @@ export default function WatchStage(props: StageProps) {
         <Line value={reached ? 1 : 0.5} />
         <div className="tw-body tw-plain">
           <div className="tw-plain-col">
-            <small className="tw-eyebrow">Step 2 · Watch it run</small>
+            <small className="tw-eyebrow">Step 2 · {props.course.lang === 'design' ? 'Walk through' : 'Watch it run'}</small>
             <Blocks blocks={[...visual, ...dryrun]} topic={t.id} send={props.send} />
           </div>
         </div>

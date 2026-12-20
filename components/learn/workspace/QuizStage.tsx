@@ -2,51 +2,30 @@
 
 /**
  * Quiz: the assessment, one question at a time. Each answer is final and
- * shows right away whether it's right and why; at the end every answer goes
- * to the server, which grades the assessment and decides mastery. When the
- * topic is due for review, it asks three of the questions instead.
+ * shows right away whether it's right and why (the server checks it: the
+ * answers aren't in the page); at the end every answer goes to the server,
+ * which grades the assessment and decides mastery. When the topic is due for
+ * review, it asks three of the questions instead.
  */
 import { useEffect, useMemo, useState } from 'react'
 
 import { CheckIcon } from '@/components/Icons'
-import type { QuizItem } from '@/lib/learn'
+import { request } from '@/lib/api'
+import type { PublicQuizItem, QuizAnswer } from '@/lib/learn/public'
 
 import { Foot, Line } from './shared'
 import type { StageProps } from './shared'
 
 type Graded = { score: number; passed: boolean; results: { id: string; ok: boolean; why: string }[]; mastery?: { mastered: boolean; missing: string[] } }
+type Checked = { ok: boolean; why: string; answer: QuizAnswer }
 
-const norm = (s: string) => s.replace(/\r/g, '').split('\n').map((l) => l.trim()).join('\n').trim()
-/** The same rule the server grades with (lib/learn/store), for the instant "Correct.". */
-function isRight(q: QuizItem, a: unknown): boolean {
-  switch (q.kind) {
-    case 'choice': return Number(a) === q.answer
-    case 'multi': return JSON.stringify([...new Set((a as number[]).map(Number))].sort()) === JSON.stringify([...q.answers].sort())
-    case 'output': return typeof a === 'string' && norm(a) === norm(q.answer)
-    case 'order': return Array.isArray(a) && a.length === q.items.length && a.every((x, i) => x === q.items[i])
-  }
-}
 const LETTERS = 'ABCDEFGH'
-
-/** A stable shuffle, so ordering questions never start solved. */
-function shuffled<T>(items: T[], seed: string): T[] {
-  let h = 2166136261
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  const out = [...items]
-  for (let i = out.length - 1; i > 0; i--) {
-    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0
-    const j = h % (i + 1)
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  if (out.every((x, i) => x === items[i]) && out.length > 1) [out[0], out[1]] = [out[1], out[0]]
-  return out
-}
 
 export default function QuizStage(props: StageProps) {
   const { t, s, send, hint, prev, go, complete } = props
   const review = s?.topics[t.id]?.status === 'review'
   const [round, setRound] = useState(0)
-  const items = useMemo<QuizItem[]>(
+  const items = useMemo<PublicQuizItem[]>(
     () => (review ? [...t.assessment.quiz].sort(() => Math.random() - 0.5).slice(0, 3) : t.assessment.quiz),
     // A new round reshuffles a review.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -54,29 +33,40 @@ export default function QuizStage(props: StageProps) {
   )
   const [idx, setIdx] = useState(0)
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
-  const [graded, setGraded] = useState<Record<string, boolean>>({})
+  const [graded, setGraded] = useState<Record<string, Checked>>({})
+  const [checking, setChecking] = useState(false)
   const [draft, setDraft] = useState<unknown>(null)
   const [result, setResult] = useState<Graded | null>(null)
   const [busy, setBusy] = useState(false)
   const [nudge, setNudge] = useState(false)
   const q = items[idx]
   const answered = q ? q.id in graded : false
-  const right = Object.values(graded).filter(Boolean).length
+  const right = Object.values(graded).filter((g) => g.ok).length
   const last = idx === items.length - 1
 
   useEffect(() => {
     if (!q) return
-    setDraft(q.kind === 'order' ? shuffled(q.items, q.id) : q.kind === 'multi' ? [] : q.kind === 'output' ? '' : null)
+    // Ordering items arrive shuffled.
+    setDraft(q.kind === 'order' ? q.items : q.kind === 'multi' ? [] : q.kind === 'output' ? '' : null)
     setNudge(false)
   }, [q])
   useEffect(() => {
     if (hint) setNudge(true)
   }, [hint])
 
-  const lock = (a: unknown) => {
-    if (!q || answered) return
-    setAnswers((x) => ({ ...x, [q.id]: a }))
-    setGraded((x) => ({ ...x, [q.id]: isRight(q, a) }))
+  const lock = async (a: unknown) => {
+    if (!q || answered || checking) return
+    setChecking(true)
+    try {
+      // Not recorded, so no need to reload progress (the assessment is recorded when it's handed in).
+      const r = await request<Checked>(`/api/learn/${encodeURIComponent(props.slug)}/events`, { method: 'POST', body: JSON.stringify({ type: 'check', topic: t.id, item: q.id, answer: a }) })
+      setAnswers((x) => ({ ...x, [q.id]: a }))
+      setGraded((x) => ({ ...x, [q.id]: r }))
+    } catch (e) {
+      window.alert(`Couldn’t check that answer: ${(e as Error).message}`)
+    } finally {
+      setChecking(false)
+    }
   }
   const submit = async () => {
     setBusy(true)
@@ -145,7 +135,7 @@ export default function QuizStage(props: StageProps) {
   }
   if (!q) return null
 
-  const pick = (i: number) => (q.kind === 'choice' ? lock(i) : setDraft((d: unknown) => {
+  const pick = (i: number) => (q.kind === 'choice' ? void lock(i) : setDraft((d: unknown) => {
     const set = new Set(d as number[])
     if (set.has(i)) set.delete(i)
     else set.add(i)
@@ -158,7 +148,8 @@ export default function QuizStage(props: StageProps) {
     ;[arr[i], arr[j]] = [arr[j], arr[i]]
     return arr
   })
-  const ok = graded[q.id]
+  const g = graded[q.id]
+  const ok = Boolean(g?.ok)
   const chosen = answers[q.id]
 
   return (
@@ -168,7 +159,7 @@ export default function QuizStage(props: StageProps) {
         <div className="tw-qhead">
           <span>Question {idx + 1} of {items.length}</span>
           <span className="tw-qbars" aria-hidden="true">
-            {items.map((x, i) => <i key={x.id} className={x.id in graded ? (graded[x.id] ? 'ok' : 'bad') : i === idx ? 'now' : ''} />)}
+            {items.map((x, i) => <i key={x.id} className={x.id in graded ? (graded[x.id].ok ? 'ok' : 'bad') : i === idx ? 'now' : ''} />)}
           </span>
           <span>{right} right so far</span>
         </div>
@@ -183,10 +174,10 @@ export default function QuizStage(props: StageProps) {
             <div className="tw-qopts" role={q.kind === 'choice' ? 'radiogroup' : 'group'}>
               {q.options.map((o, i) => {
                 const mine = q.kind === 'choice' ? chosen === i : ((answered ? chosen : draft) as number[] | null)?.includes(i)
-                const isAnswer = q.kind === 'choice' ? i === q.answer : q.answers.includes(i)
+                const isAnswer = g ? (Array.isArray(g.answer) ? (g.answer as number[]).includes(i) : g.answer === i) : false
                 const state = answered ? (mine && isAnswer ? 'right' : mine ? 'wrong' : isAnswer && !ok ? 'answer' : '') : mine ? 'on' : ''
                 return (
-                  <button key={i} className={state} onClick={() => pick(i)} disabled={answered} role={q.kind === 'choice' ? 'radio' : 'checkbox'} aria-checked={Boolean(mine)}>
+                  <button key={i} className={state} onClick={() => pick(i)} disabled={answered || checking} role={q.kind === 'choice' ? 'radio' : 'checkbox'} aria-checked={Boolean(mine)}>
                     <span className="tw-letter">{LETTERS[i]}</span>
                     <span className="tw-opt-text">{o}</span>
                     {answered && mine && <small>{isAnswer ? <><CheckIcon />Your answer</> : 'Your answer'}</small>}
@@ -198,7 +189,7 @@ export default function QuizStage(props: StageProps) {
           {q.kind === 'output' && (
             <label className="tw-qout">
               <span>Your answer</span>
-              <input value={answered ? String(chosen) : String(draft ?? '')} onChange={(e) => setDraft(e.target.value)} disabled={answered} spellCheck={false} autoComplete="off" onKeyDown={(e) => { if (e.key === 'Enter' && !answered && String(draft ?? '').trim()) { e.preventDefault(); lock(draft) } }} />
+              <input value={answered ? String(chosen) : String(draft ?? '')} onChange={(e) => setDraft(e.target.value)} disabled={answered} spellCheck={false} autoComplete="off" onKeyDown={(e) => { if (e.key === 'Enter' && !answered && String(draft ?? '').trim()) { e.preventDefault(); void lock(draft) } }} />
             </label>
           )}
           {q.kind === 'order' && (
@@ -217,13 +208,13 @@ export default function QuizStage(props: StageProps) {
             </ol>
           )}
           {q.kind !== 'choice' && !answered && (
-            <button className="tw-btn primary tw-qcheck" onClick={() => lock(draft)} disabled={q.kind === 'multi' ? !(draft as number[] | null)?.length : q.kind === 'output' ? !String(draft ?? '').trim() : false}>Check</button>
+            <button className="tw-btn primary tw-qcheck" onClick={() => void lock(draft)} disabled={checking || (q.kind === 'multi' ? !(draft as number[] | null)?.length : q.kind === 'output' ? !String(draft ?? '').trim() : false)}>{checking ? 'Checking…' : 'Check'}</button>
           )}
 
           {answered && (
             <div className={`tw-qwhy ${ok ? 'ok' : 'bad'}`} role="status">
               <b>{ok ? 'Correct.' : 'Not quite.'}</b>
-              <p>{q.why}</p>
+              <p>{g?.why}</p>
             </div>
           )}
         </section>

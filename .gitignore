@@ -1,5 +1,7 @@
 node_modules/
 .next/
+# The courses, exported for the production server (scripts/learn-export.ts)
+build/
 next-env.d.ts
 data/
 .env
@@ -9,3 +11,4 @@ data/
 
 # Copied from node_modules at build (scripts/vision-assets.mjs)
 public/mediapipe/wasm/
+public/pyodide/

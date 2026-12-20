@@ -13,7 +13,7 @@ import { ArrowRightIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { useToast } from '@/components/Toast'
 import { request } from '@/lib/api'
-import { findCourse, findLesson } from '@/lib/courses'
+import { findCourse, findLesson, learnPath } from '@/lib/courses'
 import { againInput, KINDS, transcriptMarkdown, VERDICTS, voiceSummary } from '@/lib/interviews'
 import type { Feedback, Session, SessionSummary } from '@/lib/interviews'
 
@@ -64,8 +64,8 @@ export default function Report({ s, feedback: f, elapsed }: { s: Session; feedba
     const [slug, id] = ref.split('/')
     const c = findCourse(slug)
     const r = c ? findLesson(c, id) : undefined
-    return c && r ? { ref, slug, id, title: r.lesson.title, course: c.short, module: r.module.title } : null
-  }).filter(Boolean) as { ref: string; slug: string; id: string; title: string; course: string; module: string }[]
+    return c && r ? { ref, slug, id, href: learnPath(c, id), title: r.lesson.title, course: c.short, module: r.module.title } : null
+  }).filter(Boolean) as { ref: string; slug: string; id: string; href: string; title: string; course: string; module: string }[]
 
   return (
     <section className="report" aria-labelledby="report-h">
@@ -173,7 +173,7 @@ export default function Report({ s, feedback: f, elapsed }: { s: Session; feedba
           <h3>Practise next</h3>
           <div className="rpp-list">
             {lessons.map((l) => (
-              <button key={l.ref} className="rpp" onClick={() => navigate(`/courses/${l.slug}/${l.id}`)}>
+              <button key={l.ref} className="rpp" onClick={() => navigate(l.href)}>
                 <small>{l.course} · {l.module}</small>
                 <b>{l.title}</b>
                 <ArrowRightIcon />

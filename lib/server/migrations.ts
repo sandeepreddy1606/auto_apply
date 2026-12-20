@@ -534,6 +534,66 @@ const MIGRATIONS: { id: number; name: string; up: (ctx: Ctx) => Promise<void> }[
       await d.run('CREATE INDEX IF NOT EXISTS idx_contact_requests_created ON contact_requests(created_at)')
     },
   },
+  {
+    id: 17,
+    name: 'learning: the interactive courses themselves (courses, topics, problems) and revealed solutions',
+    async up({ d }) {
+      // Not user data: one copy for the whole site, written by `npm run learn:seed`
+      // (lib/learn/catalog.ts) and read by /api/learn. JSON is stored as TEXT.
+      // `source_hash` is the hash of what the seed last wrote, so a re-seed only
+      // touches rows whose source changed; `version` changes whenever anything in
+      // the course does, so the server's cached copy knows to reload.
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_courses (
+        slug TEXT PRIMARY KEY,
+        position INTEGER NOT NULL,
+        lang TEXT NOT NULL,
+        title TEXT NOT NULL,
+        short TEXT NOT NULL,
+        description TEXT NOT NULL,
+        level TEXT NOT NULL,
+        structure TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        version TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`)
+      // One row per topic: the lesson, its quizzes and design exercise (body), without its problems.
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_topics (
+        course TEXT NOT NULL,
+        id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        module_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (course, id)
+      )`)
+      // One row per coding problem: statement, every test, hints and solutions.
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_problems (
+        course TEXT NOT NULL,
+        id TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        difficulty TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (course, id)
+      )`)
+      await d.run('CREATE INDEX IF NOT EXISTS idx_learn_topics_order ON learn_topics(course, position)')
+      await d.run('CREATE INDEX IF NOT EXISTS idx_learn_problems_topic ON learn_problems(course, topic_id, position)')
+      // Solutions a learner has opened (per problem, or a design checklist): a
+      // problem solved after this doesn't count as solved without help.
+      await d.run(`CREATE TABLE IF NOT EXISTS learn_reveals (
+        user_id INTEGER NOT NULL,
+        course TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (user_id, course, item_id)
+      )`)
+    },
+  },
 ]
 
 /** Tables whose rows belong to one user. */

@@ -10,13 +10,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import Blocks from '@/components/learn/Blocks'
 import { useNavigate } from '@/components/Navigation'
-import { curriculumIds } from '@/lib/learn'
-import type { Block } from '@/lib/learn'
+import { curriculumIds, stepLabel } from '@/lib/learn'
+import type { CourseLang } from '@/lib/learn'
+import type { PublicBlock as Block } from '@/lib/learn/public'
 
 import { Foot, Line } from './shared'
 import type { StageProps } from './shared'
 
-interface Section { id: string; title: string; blocks?: Block[]; list?: string[]; qa?: { q: string; a: string }[]; links?: { title: string; url?: string }[] }
+interface Section { id: string; title: string; blocks?: Block[]; list?: string[]; qa?: { q: string; a: string }[]; links?: { title: string; url?: string; hint?: string }[] }
 
 const words = (b: Block): string => {
   switch (b.t) {
@@ -24,7 +25,7 @@ const words = (b: Block): string => {
     case 'tip': return `${b.title ?? ''} ${b.text}`
     case 'list': return b.items.join(' ')
     case 'table': case 'trace': return b.rows.flat().join(' ')
-    case 'java': return b.code
+    case 'java': case 'python': return b.code
     case 'quiz': return b.item.prompt
     default: return ''
   }
@@ -33,22 +34,23 @@ const words = (b: Block): string => {
 /** Minutes to read, at about 200 words a minute (code reads slower, so it counts double). */
 export function readMinutes(sections: Section[]): number {
   const n = sections.reduce((sum, s) => sum
-    + (s.blocks ?? []).reduce((k, b) => k + words(b).split(/\s+/).length * (b.t === 'java' ? 2 : 1), 0)
+    + (s.blocks ?? []).reduce((k, b) => k + words(b).split(/\s+/).length * (b.t === 'java' || b.t === 'python' ? 2 : 1), 0)
     + (s.list ?? []).join(' ').split(/\s+/).length
     + (s.qa ?? []).map((x) => `${x.q} ${x.a}`).join(' ').split(/\s+/).length, 0)
   return Math.max(1, Math.round(n / 200))
 }
 
-export function sectionsOf(t: StageProps['t']): Section[] {
+export function sectionsOf(t: StageProps['t'], lang: CourseLang = 'java'): Section[] {
   const out: Section[] = [
     { id: 'idea', title: 'The idea', blocks: t.steps.understand },
     { id: 'how', title: 'How it works', blocks: t.steps.logic },
-    { id: 'java', title: 'In Java', blocks: t.steps.java },
-    { id: 'fast', title: 'Why it’s so fast', blocks: t.steps.complexity },
+    { id: 'java', title: stepLabel('java', lang), blocks: t.steps.java },
+    { id: 'fast', title: lang === 'design' ? 'The numbers' : 'What it costs', blocks: t.steps.complexity },
     { id: 'check', title: 'Check yourself', blocks: t.steps.practise },
     { id: 'mistakes', title: 'Common mistakes', list: t.mistakes },
     { id: 'interview', title: 'In an interview', qa: t.interview },
     { id: 'takeaways', title: 'Key takeaways', list: t.takeaways },
+    { id: 'more', title: 'More practice', links: t.morePractice?.map((x) => ({ title: `${x.title}${x.level ? ` · ${x.level}` : ''}`, url: x.url, hint: x.hint })) },
     { id: 'sources', title: 'Sources', links: t.sources },
   ]
   return out.filter((s) => (s.blocks?.length ?? 0) + (s.list?.length ?? 0) + (s.qa?.length ?? 0) + (s.links?.length ?? 0) > 0)
@@ -57,7 +59,7 @@ export function sectionsOf(t: StageProps['t']): Section[] {
 export default function ReadStage(props: StageProps) {
   const { t, slug, course, s, send, hint, next, complete, go } = props
   const navigate = useNavigate()
-  const sections = useMemo(() => sectionsOf(t), [t])
+  const sections = useMemo(() => sectionsOf(t, course.lang), [t, course.lang])
   const minutes = readMinutes(sections)
   const ref = useRef<HTMLDivElement>(null)
   const [pct, setPct] = useState(0)
@@ -137,7 +139,12 @@ export default function ReadStage(props: StageProps) {
                   ))}
                 </div>
               )}
-              {sec.links && <ul className="tw-list">{sec.links.map((x) => <li key={x.title}>{x.url ? <a href={x.url} target="_blank" rel="noreferrer">{x.title}</a> : x.title}</li>)}</ul>}
+              {sec.links && <ul className="tw-list">{sec.links.map((x) => (
+                <li key={x.title}>
+                  {x.url ? <a href={x.url} target="_blank" rel="noreferrer">{x.title}</a> : x.title}
+                  {x.hint && <details className="tw-more-hint"><summary>Hint</summary>{x.hint}</details>}
+                </li>
+              ))}</ul>}
             </section>
           ))}
         </article>

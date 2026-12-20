@@ -8,7 +8,7 @@
  * when the interview is over). At the end a second prompt grades the
  * transcript against a fixed rubric for that kind of round.
  */
-import { COURSES, lessonsOf } from '@/lib/courses'
+import { findCourse, LESSON_COURSES, lessonsOf } from '@/lib/courses'
 import { fence, kv, systemPrompt, userPrompt } from '@/lib/llm/prompts'
 
 import { durationMin, statusOf } from './lifecycle'
@@ -275,11 +275,11 @@ export const SURPRISE = 'Surprise me'
 /** Topics offered per kind: the course modules and case studies, plus behavioral themes. */
 export function topicsFor(kind: InterviewKind): string[] {
   if (kind === 'coding') {
-    const dsa = COURSES.find((c) => c.slug === 'dsa')!
+    const dsa = findCourse('dsa')!
     return [SURPRISE, ...dsa.modules.filter((m) => m.lessons.some((l) => l.practice?.length)).map((m) => m.title)]
   }
   if (kind === 'system-design') {
-    const sd = COURSES.find((c) => c.slug === 'system-design')!
+    const sd = findCourse('system-design')!
     return [SURPRISE, ...lessonsOf(sd).filter((r) => r.lesson.exercise).map((r) => r.lesson.title)]
   }
   if (kind === 'resume') return [SURPRISE, 'My most recent job', 'My strongest project', 'Technical decisions I made', 'Impact and metrics', 'Problems I solved']
@@ -751,7 +751,7 @@ export function cleanScreen(v: unknown): ScreenShot | undefined {
 
 /** Every course lesson as "course/lesson: title", for the debrief to recommend from. */
 export function lessonCatalog(): { ref: string; title: string }[] {
-  return COURSES.flatMap((c) => lessonsOf(c).map((r) => ({ ref: `${c.slug}/${r.lesson.id}`, title: `${c.short}: ${r.lesson.title}` })))
+  return LESSON_COURSES.flatMap((c) => lessonsOf(c).map((r) => ({ ref: `${c.slug}/${r.lesson.id}`, title: `${c.short}: ${r.lesson.title}` })))
 }
 
 export function feedbackSystem(s: Session): string {

@@ -19,6 +19,19 @@ export async function start(): Promise<void> {
   // Once: company names typed in lowercase ("google") are shown capitalised.
   void tidyCompanyNamesOnce().catch((e) => console.warn('[autoapply.startup] company names skipped:', e))
 
+  // The interactive courses this build was made with (build/learn-courses.json,
+  // from `npm run build`) go into the database; unchanged rows are left alone.
+  // Production only: in development `npm run dev` seeds from the sources
+  // themselves, and an older export must not overwrite them.
+  if (process.env.NODE_ENV === 'production') {
+    void (async () => {
+      const { seedFromExport } = await import('@/lib/learn/catalog')
+      const r = await seedFromExport()
+      if (r) console.log(`[autoapply.startup] courses loaded: ${r.topics.total} topics (${r.topics.added + r.topics.changed} new or changed), ${r.problems.total} problems`)
+      else console.warn('[autoapply.startup] no build/learn-courses.json: run `npm run learn:seed` to load the courses')
+    })().catch((e) => console.warn('[autoapply.startup] loading the courses failed:', e))
+  }
+
   // Page audits and other throwaway servers: no scans or worker.
   if (process.env.AUTO_APPLY_NO_BACKGROUND === '1') return
 

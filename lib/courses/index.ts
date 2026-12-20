@@ -1,25 +1,28 @@
-import { DSA } from './dsa'
-import { SYSTEM_DESIGN } from './system-design'
-import type { Course, Lesson, Module, Problem } from './types'
+/**
+ * The first two courses' lessons (titles only; their content is in the
+ * interactive courses now, see lib/courses/lessons.ts), the study progress
+ * recorded against them, and the day and streak helpers every course uses.
+ */
+import { LESSON_COURSES } from './lessons'
+import type { LessonCourse, LessonEntry, LessonModule } from './lessons'
 
-export type { Block, Course, Lesson, Level, Module, Problem } from './types'
+export { LESSON_COURSES } from './lessons'
+export type { LessonCourse, LessonEntry, LessonModule } from './lessons'
 
-export const COURSES: Course[] = [DSA, SYSTEM_DESIGN]
-
-export function findCourse(slug: string): Course | undefined {
-  return COURSES.find((c) => c.slug === slug)
+export function findCourse(slug: string): LessonCourse | undefined {
+  return LESSON_COURSES.find((c) => c.slug === slug)
 }
 
 export interface LessonRef {
-  module: Module
+  module: LessonModule
   moduleIndex: number
-  lesson: Lesson
+  lesson: LessonEntry
   /** Position in the whole course, 0-based. */
   index: number
 }
 
 /** Every lesson in course order, with its module. */
-export function lessonsOf(course: Course): LessonRef[] {
+export function lessonsOf(course: LessonCourse): LessonRef[] {
   const out: LessonRef[] = []
   course.modules.forEach((module, moduleIndex) => {
     for (const lesson of module.lessons) out.push({ module, moduleIndex, lesson, index: out.length })
@@ -27,43 +30,12 @@ export function lessonsOf(course: Course): LessonRef[] {
   return out
 }
 
-export function findLesson(course: Course, id: string): LessonRef | undefined {
+export function findLesson(course: LessonCourse, id: string): LessonRef | undefined {
   return lessonsOf(course).find((r) => r.lesson.id === id)
 }
 
-export interface ProblemRef {
-  problem: Problem
-  ref: LessonRef
-  /** 1-based number across the whole course. */
-  n: number
-}
-
-/** Every practice problem in course order, with the lesson that teaches it. */
-export function problemsOf(course: Course): ProblemRef[] {
-  const out: ProblemRef[] = []
-  for (const ref of lessonsOf(course)) for (const problem of ref.lesson.practice ?? []) out.push({ problem, ref, n: out.length + 1 })
-  return out
-}
-
-export interface CourseStats {
-  modules: number
-  lessons: number
-  hours: number
-  problems: number
-  exercises: number
-}
-
-export function statsOf(course: Course): CourseStats {
-  const all = lessonsOf(course).map((r) => r.lesson)
-  const minutes = all.reduce((n, l) => n + l.minutes, 0)
-  return {
-    modules: course.modules.length,
-    lessons: all.length,
-    hours: Math.round(minutes / 60),
-    problems: all.reduce((n, l) => n + (l.practice?.length ?? 0), 0),
-    exercises: all.filter((l) => l.exercise).length,
-  }
-}
+/** Where a lesson is taught now: its topic in the interactive course. */
+export const learnPath = (course: LessonCourse, lessonId: string) => `/learn/${course.learn}/${lessonId}`
 
 // ---------- progress ----------
 
@@ -117,7 +89,7 @@ export function applyProgress(p: CourseProgress, c: ProgressChange): CourseProgr
   if (!course) return 'Unknown course'
   const ref = c.kind === 'problem' ? null : findLesson(course, c.id)
   if (c.kind !== 'problem' && !ref) return 'Unknown lesson'
-  if (c.kind === 'problem' && !lessonsOf(course).some((r) => r.lesson.practice?.some((q) => q.id === c.id))) return 'Unknown problem'
+  if (c.kind === 'problem' && !lessonsOf(course).some((r) => r.lesson.practice?.includes(c.id))) return 'Unknown problem'
 
   const next: CourseProgress = {
     lessons: { ...p.lessons },
@@ -145,15 +117,6 @@ export function applyProgress(p: CourseProgress, c: ProgressChange): CourseProgr
   const keys = Object.keys(next.days).sort()
   for (const k of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) delete next.days[k]
   return next
-}
-
-/** The lesson to open on "Continue": the first unfinished one after the last visited, else the first unfinished. */
-export function nextLesson(course: Course, p: CourseProgress): LessonRef | undefined {
-  const all = lessonsOf(course)
-  const done = new Set(p.lessons[course.slug] ?? [])
-  const last = all.findIndex((r) => r.lesson.id === p.last[course.slug])
-  const after = all.slice(Math.max(0, last)).find((r) => !done.has(r.lesson.id))
-  return after ?? all.find((r) => !done.has(r.lesson.id))
 }
 
 // ---------- activity ----------

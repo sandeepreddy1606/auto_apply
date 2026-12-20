@@ -11,14 +11,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { BulbIcon, CheckIcon, ClockIcon, DocIcon, XIcon } from '@/components/Icons'
+import { useOutline, useTopic } from '@/components/learn/useCourse'
 import { useActiveTime, useLearn } from '@/components/learn/useLearn'
 import { useNavigate } from '@/components/Navigation'
-import { findLearnCourse, findTopic } from '@/lib/learn'
+import { findTopic } from '@/lib/learn'
 import { stepsOf } from '@/lib/learn/mastery'
 import { stageFor, stagesOf, stepsIn } from '@/lib/learn/stages'
 import type { StageId } from '@/lib/learn/stages'
 
 import { TestStage, WriteStage } from './CodeStages'
+import DesignStage from './DesignStage'
 import Done from './Done'
 import Intro from './Intro'
 import QuizStage from './QuizStage'
@@ -28,7 +30,10 @@ import type { StageProps } from './shared'
 import WatchStage from './WatchStage'
 
 export default function TopicWorkspace({ slug, topicId, problemId }: { slug: string; topicId: string; problemId?: string }) {
-  const course = findLearnCourse(slug)
+  // The course's outline and this topic come from the server (answers, solutions and hidden tests stay there).
+  const outline = useOutline(slug)
+  const loaded = useTopic(slug, topicId)
+  const course = outline.data
   const ref = course ? findTopic(course, topicId) : undefined
   const navigate = useNavigate()
   const { summary: s, send } = useLearn(slug)
@@ -37,8 +42,8 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
   const [problem, setProblem] = useState<string | undefined>(problemId)
   const [hint, setHint] = useState(0)
   const [notesOpen, setNotesOpen] = useState(false)
-  const t = ref?.topic
-  const stages = useMemo(() => (t ? stagesOf(t) : []), [t])
+  const t = ref ? loaded.data ?? undefined : undefined
+  const stages = useMemo(() => (t ? stagesOf(t, course?.lang) : []), [t, course?.lang])
 
   const doneSteps = useMemo(() => new Set<string>(t ? s?.rows[t.id]?.steps ?? [] : []), [s, t])
   const mastered = Boolean(t && s?.topics[t.id]?.mastered)
@@ -69,14 +74,18 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t?.id])
 
-  if (!course || !ref || !t) {
+  const missing = outline.missing || loaded.missing || Boolean(course && !ref)
+  const failed = !missing ? outline.error ?? loaded.error : null
+  if (missing || failed) {
     return (
       <div className="lt wide">
-        <h1>Topic not found</h1>
+        <h1>{missing ? 'Topic not found' : 'Couldn’t load this topic'}</h1>
+        {failed && <p role="alert">{failed}</p>}
         <button className="btn" onClick={() => navigate(`/learn/${slug}`)}>Back to the course</button>
       </div>
     )
   }
+  if (!course || !ref || !t) return <div className="tw tw-loading" aria-busy="true" />
 
   const go = (to: StageId | 'done' | 'intro', p?: string) => {
     setStage(to)
@@ -110,7 +119,7 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
   const all = stepsOf(t)
   const doneN = all.filter((x) => doneSteps.has(x) || (x === 'master' && mastered)).length
   const minutesLeft = Math.max(1, Math.round(t.minutes * (1 - doneN / all.length)))
-  const time = stage === 'read' ? `${readMinutes(sectionsOf(t))} min read` : `${stage === 'test' ? 'about ' : ''}${minutesLeft} min left`
+  const time = stage === 'read' ? `${readMinutes(sectionsOf(t, course.lang))} min read` : `${stage === 'test' ? 'about ' : ''}${minutesLeft} min left`
 
   return (
     <div className="tw" data-stage={stage}>
@@ -138,7 +147,7 @@ export default function TopicWorkspace({ slug, topicId, problemId }: { slug: str
       {notesOpen && <Notes slug={slug} topic={t.id} onClose={() => setNotesOpen(false)} />}
       {stage === 'read' && <ReadStage key="read" {...props} />}
       {stage === 'watch' && <WatchStage key="watch" {...props} />}
-      {stage === 'write' && <WriteStage key="write" {...props} />}
+      {stage === 'write' && (t.design && !t.problems.length ? <DesignStage key="design" {...props} /> : <WriteStage key="write" {...props} />)}
       {stage === 'test' && <TestStage key={`test-${problem ?? ''}`} {...props} problem={problem} />}
       {stage === 'quiz' && <QuizStage key="quiz" {...props} />}
     </div>

@@ -8,7 +8,7 @@
 import { ArrowRightIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { courseCounts, topicsOf } from '@/lib/learn'
-import type { LearnCourse } from '@/lib/learn'
+import type { CourseOutline as LearnCourse } from '@/lib/learn/public'
 
 import { useLearn } from './useLearn'
 
@@ -30,7 +30,7 @@ export default function LearnCard({ course }: { course: LearnCourse }) {
           <circle cx="18" cy="18" r="15.5" className="fill" style={{ strokeDasharray: `${(pct / 100) * 97.4} 97.4` }} />
           <text x="18" y="21" textAnchor="middle">{s ? `${pct}%` : '–'}</text>
         </svg>
-        <span className="lcard-tag">Interactive · Java</span>
+        <span className="lcard-tag">{course.lang === 'design' ? 'Interactive · Design' : course.lang === 'python' ? 'Interactive · Python' : 'Interactive · Java'}</span>
       </div>
       <h3 className="cc-name"><button className="cc-open" onClick={open}>{course.title}</button></h3>
       <p className="lcard-desc">{course.description}</p>

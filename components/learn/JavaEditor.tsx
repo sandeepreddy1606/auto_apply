@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * A Java editor (CodeMirror 6, loaded in the browser only): highlighting,
+ * A code editor for Java or Python (CodeMirror 6, loaded in the browser only): highlighting,
  * auto-indent, bracket matching, Ctrl/Cmd + Enter to run, and compile-error
  * lines marked. Read-only mode shows code with an optional highlighted line
  * (the line an animation is on).
@@ -21,26 +21,33 @@ export interface JavaEditorProps {
   /** Accessible name. */
   label: string
   minHeight?: number
+  /** Highlighting and indentation for this language (default Java). */
+  lang?: 'java' | 'python'
 }
 
-export default function JavaEditor({ value, onChange, onRun, errorLines = [], activeLine = null, readOnly = false, label, minHeight }: JavaEditorProps) {
+export default function JavaEditor({ value, onChange, onRun, errorLines = [], activeLine = null, readOnly = false, label, minHeight, lang: language = 'java' }: JavaEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const cb = useRef({ onChange, onRun })
+  // The editor loads asynchronously; it starts from the latest value, not the first render's.
+  const latest = useRef(value)
   useEffect(() => {
     cb.current = { onChange, onRun }
+    latest.current = value
   })
   const fx = useRef<{ errors?: (l: number[]) => void; active?: (l: number | null) => void }>({})
 
   useEffect(() => {
     let destroyed = false
     void (async () => {
-      const [{ basicSetup }, viewMod, stateMod, lang, clike, hl, commands] = await Promise.all([
+      const [{ basicSetup }, viewMod, stateMod, lang, mode, hl, commands] = await Promise.all([
         import('codemirror'),
         import('@codemirror/view'),
         import('@codemirror/state'),
         import('@codemirror/language'),
-        import('@codemirror/legacy-modes/mode/clike'),
+        language === 'python'
+          ? import('@codemirror/legacy-modes/mode/python').then((m) => m.python)
+          : import('@codemirror/legacy-modes/mode/clike').then((m) => m.java),
         import('@lezer/highlight'),
         import('@codemirror/commands'),
       ])
@@ -80,14 +87,14 @@ export default function JavaEditor({ value, onChange, onRun, errorLines = [], ac
       const v = new EV({
         parent: host.current,
         state: EditorState.create({
-          doc: value,
+          doc: latest.current,
           extensions: [
             basicSetup,
             keymap.of([
               { key: 'Mod-Enter', preventDefault: true, run: () => (cb.current.onRun?.(), true) },
               commands.indentWithTab,
             ]),
-            lang.StreamLanguage.define(clike.java),
+            lang.StreamLanguage.define(mode),
             lang.indentUnit.of('    '),
             EditorState.tabSize.of(4),
             lang.syntaxHighlighting(style),

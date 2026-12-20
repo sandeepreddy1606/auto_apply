@@ -10,16 +10,19 @@
 import { use, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { useOutline } from '@/components/learn/useCourse'
 import { useActiveTime, useLearn } from '@/components/learn/useLearn'
 import type { LearnSummary } from '@/components/learn/useLearn'
 import { ArrowRightIcon, CheckIcon, ChevronLeft, ChevronRight, ClockIcon, CodeIcon, SparkIcon, TargetIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { localDay } from '@/lib/courses'
-import { courseCounts, findLearnCourse, topicsOf } from '@/lib/learn'
-import type { LearnCourse, LModule, Part, StepId, Topic, TopicRef } from '@/lib/learn'
+import { courseCounts, topicsOf } from '@/lib/learn'
+import type { CourseLang, StepId, TopicRef as Ref } from '@/lib/learn'
+import type { CourseOutline as LearnCourse, ModuleOutline as LModule, PartOutline as Part, TopicHead as Topic } from '@/lib/learn/public'
 import { ERROR_HELP } from '@/lib/learn/harness'
+import { PY_ERROR_HELP } from '@/lib/learn/pyharness'
 import { stepsOf } from '@/lib/learn/mastery'
-import { STAGES } from '@/lib/learn/stages'
+import { STAGES, stagesOf } from '@/lib/learn/stages'
 import type { ArrayState } from '@/lib/learn/viz'
 import { TRACERS } from '@/lib/learn/viz/tracers'
 
@@ -29,7 +32,7 @@ const ANSWERS_FOR_SPOTS = 5
 const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 const GOALS = [10, 15, 20, 30, 45, 60]
 
-/** What each part covers, in a line. */
+/** What each part of the Java course covers, in a line (other courses say it in their data). */
 const PART_SUMMARY: Record<string, string> = {
   foundations: 'Your first Java program, the language features DSA needs, and how to measure code.',
   core: 'The structures and techniques behind most interview questions.',
@@ -40,14 +43,13 @@ const PART_SUMMARY: Record<string, string> = {
 /** Part names short enough for the module map. */
 const PART_SHORT: Record<string, string> = { core: 'Core structures', 'trees-graphs': 'Trees & graphs', design: 'Design', advanced: 'Advanced' }
 
-/** The ten steps of a topic, grouped into the five stages the topic page shows (lib/learn/stages). */
-const GROUPS: { label: string; chip: string; steps: StepId[] }[] = STAGES
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const duration = (min: number) => (min >= 60 ? `${Math.round((min / 60) * 10) / 10} h` : `${min} min`)
 
 type Summary = LearnSummary | null
+type TopicRef = Ref<Topic>
 type Go = (topic?: string, problem?: string, step?: string) => void
 type Item = { id: string; title: string; topic?: Topic }
 
@@ -65,8 +67,10 @@ function moduleDone(m: LModule, s: Summary) {
 }
 
 /** Progress through a topic's steps, by group, and the minutes left. */
-function progressOf(t: Topic, s: Summary) {
+function progressOf(t: Topic, s: Summary, lang?: CourseLang) {
   const steps = stepsOf(t)
+  // The ten steps grouped into the stages the topic page shows (lib/learn/stages), named for this course.
+  const GROUPS: { label: string; chip: string; steps: StepId[] }[] = STAGES.map((g) => stagesOf(t, lang).find((x) => x.id === g.id) ?? g)
   const mastered = Boolean(s?.topics[t.id]?.mastered)
   const done = new Set<string>(s?.rows[t.id]?.steps ?? [])
   const isDone = (x: StepId) => done.has(x) || (x === 'master' && mastered)
@@ -116,14 +120,17 @@ function useStored<T>(key: string, initial: T) {
 
 export default function LearnHome({ params }: { params: Promise<{ course: string }> }) {
   const { course: slug } = use(params)
-  const course = findLearnCourse(slug)
+  const outline = useOutline(slug)
+  const course = outline.data
   const navigate = useNavigate()
   const { summary, error } = useLearn(slug)
   useActiveTime(slug)
   if (!course) {
+    if (!outline.missing && !outline.error) return <div className="cz wide" aria-busy="true" />
     return (
       <div className="cz wide">
-        <h1>Course not found</h1>
+        <h1>{outline.missing ? 'Course not found' : 'Couldn’t load this course'}</h1>
+        {!outline.missing && <p className="cz-error" role="alert">{outline.error}</p>}
         <button className="btn" onClick={() => navigate('/courses')}>All courses</button>
       </div>
     )
@@ -184,7 +191,7 @@ function Home({ course, s, error }: { course: LearnCourse; s: Summary; error: st
         <button onClick={() => navigate('/courses')}><ChevronLeft />Courses</button>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{course.title}</span>
-        <button className="cz-play-link" onClick={() => navigate(`/learn/${slug}/playground`)}><CodeIcon />Java playground</button>
+        {course.lang !== 'design' && <button className="cz-play-link" onClick={() => navigate(`/learn/${slug}/playground`)}><CodeIcon />{course.lang === 'python' ? 'Python' : 'Java'} playground</button>}
       </nav>
 
       <header className="cz-head">
@@ -215,7 +222,7 @@ function Home({ course, s, error }: { course: LearnCourse; s: Summary; error: st
 
       <div className="cz-top">
         <div className="cz-main">
-          <Hero s={s} main={main} here={here} go={go} />
+          <Hero s={s} main={main} here={here} go={go} lang={course.lang} />
 
           <section className="cz-path" aria-labelledby="path-h">
             <div className="cz-path-head">
@@ -257,7 +264,7 @@ function Home({ course, s, error }: { course: LearnCourse; s: Summary; error: st
                   <div>
                     <small>Part {pi + 1} of {course.parts.length}{isHere ? ' · You are here' : ''}</small>
                     <h3>{part.title}</h3>
-                    <p>Modules {pad(first)}–{pad(first + part.modules.length - 1)} · {PART_SUMMARY[part.id] ?? ''}</p>
+                    <p>Modules {pad(first)}–{pad(first + part.modules.length - 1)} · {part.summary ?? PART_SUMMARY[part.id] ?? ''}</p>
                   </div>
                   <div className="cz-part-side">
                     <span><b>{opened} of {part.modules.length} open</b> · {isHere && hereModule ? `you’re on ${pad(modules.indexOf(hereModule) + 1)}` : 'being written'}</span>
@@ -283,6 +290,7 @@ function Home({ course, s, error }: { course: LearnCourse; s: Summary; error: st
                         hereTopic={here?.topic.id}
                         onFlip={() => setOpen((o) => flip(o, m.id))}
                         go={go}
+                        lang={course.lang}
                       />
                     ))}
                   </ol>
@@ -325,7 +333,7 @@ function Home({ course, s, error }: { course: LearnCourse; s: Summary; error: st
 
 // ---------- hero ----------
 
-function Hero({ s, main, here, go }: { s: Summary; main: LearnSummary['recommendations'][number] | undefined; here: TopicRef | undefined; go: Go }) {
+function Hero({ s, main, here, go, lang }: { s: Summary; main: LearnSummary['recommendations'][number] | undefined; here: TopicRef | undefined; go: Go; lang?: CourseLang }) {
   const t = main?.topicId ? here?.topic : undefined
   const preview = useMemo(() => (t ? previewOf(t) : null), [t])
   if (!s) return <section className="cz-hero skel" aria-busy="true"><div className="cz-hero-main"><h2>…</h2></div></section>
@@ -340,7 +348,7 @@ function Hero({ s, main, here, go }: { s: Summary; main: LearnSummary['recommend
       </section>
     )
   }
-  const p = progressOf(t, s)
+  const p = progressOf(t, s, lang)
   const items = itemsOf(here.module)
   const pos = items.findIndex((x) => x.id === t.id) + 1
   const label = main?.kind === 'continue' ? 'Continue' : main?.kind === 'prerequisite' ? 'Before the next topic' : 'Up next'
@@ -389,7 +397,7 @@ function Hero({ s, main, here, go }: { s: Summary; main: LearnSummary['recommend
 
 /** A still from the topic's first animation, part-way through, to show what "Watch it run" is. */
 function previewOf(t: Topic) {
-  const block = (t.steps.visual ?? []).find((b) => (b as { t: string }).t === 'viz') as { viz: string; input?: { array?: number[]; target?: number } } | undefined
+  const block = t.preview as { viz: string; input?: { array?: number[]; target?: number } } | undefined
   const tracer = block ? TRACERS[block.viz] : undefined
   if (!block || !tracer) return null
   const input = { ...tracer.defaults, ...block.input }
@@ -415,7 +423,7 @@ function PathMap({ course, s, hereModule, onPick }: { course: LearnCourse; s: Su
           const opened = part.modules.filter((m) => m.topics.length).length
           return (
             <div key={part.id} className="cz-map-part" style={{ flexGrow: part.modules.length }}>
-              <div className="cz-map-label"><span title={part.title}><b>{pi + 1}</b> {PART_SHORT[part.id] ?? part.title}</span>{opened > 0 && <em>{opened} open</em>}</div>
+              <div className="cz-map-label"><span title={part.title}><b>{pi + 1}</b> {part.short ?? PART_SHORT[part.id] ?? part.title}</span>{opened > 0 && <em>{opened} open</em>}</div>
               <div className="cz-squares">
                 {part.modules.map((m) => {
                   const no = modules.indexOf(m) + 1
@@ -435,7 +443,7 @@ function PathMap({ course, s, hereModule, onPick }: { course: LearnCourse; s: Su
         <li className="done">Done</li>
         <li className="here">You are here</li>
         <li className="open">Open</li>
-        <li className="soon">Being written</li>
+        {modules.some((m) => !m.topics.length) && <li className="soon">Being written</li>}
       </ul>
     </div>
   )
@@ -443,8 +451,8 @@ function PathMap({ course, s, hereModule, onPick }: { course: LearnCourse; s: Su
 
 // ---------- a module in the timeline ----------
 
-function Module({ m, no, s, isOpen, here, next, hereTopic, onFlip, go }: {
-  m: LModule; no: number; s: Summary; isOpen: boolean; here: boolean; next: boolean; hereTopic?: string; onFlip: () => void; go: Go
+function Module({ m, no, s, isOpen, here, next, hereTopic, onFlip, go, lang }: {
+  m: LModule; no: number; s: Summary; isOpen: boolean; here: boolean; next: boolean; hereTopic?: string; onFlip: () => void; go: Go; lang?: CourseLang
 }) {
   const items = itemsOf(m)
   const written = m.topics.length > 0
@@ -478,7 +486,7 @@ function Module({ m, no, s, isOpen, here, next, hereTopic, onFlip, go }: {
               )
             }
             const t = x.topic
-            const p = progressOf(t, s)
+            const p = progressOf(t, s, lang)
             const now = x.id === hereTopic && !p.mastered
             const label = p.mastered ? 'Review' : p.started ? 'Continue' : 'Start'
             return (
@@ -619,7 +627,7 @@ function Spots({ s }: { s: Summary }) {
           {s.skills.weak.map((k) => <Skill key={k.concept} k={k} tone="weak" />)}
           {s.skills.strong.map((k) => <Skill key={k.concept} k={k} tone="strong" />)}
           {s.errors.map((e) => (
-            <p key={e.kind} className="cz-err"><b>{e.kind.replace('java.lang.', '').replace('java.util.', '')}</b> in {e.count} recent submissions. {ERROR_HELP[e.kind] ?? (e.kind === 'wrong-answer' ? 'Test edge cases (empty input, one element, the largest values) before submitting.' : '')}</p>
+            <p key={e.kind} className="cz-err"><b>{e.kind.replace('java.lang.', '').replace('java.util.', '')}</b> in {e.count} recent submissions. {ERROR_HELP[e.kind] ?? PY_ERROR_HELP[e.kind] ?? (e.kind === 'wrong-answer' ? 'Test edge cases (empty input, one element, the largest values) before submitting.' : '')}</p>
           ))}
         </>
       )}

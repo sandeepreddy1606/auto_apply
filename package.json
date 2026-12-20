@@ -7,11 +7,13 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "predev": "node scripts/vision-assets.mjs",
+    "predev": "node scripts/vision-assets.mjs && node scripts/pyodide-assets.mjs && npm run learn:seed",
     "dev": "next dev --port 8787",
-    "prebuild": "node scripts/vision-assets.mjs",
+    "prebuild": "node scripts/vision-assets.mjs && node scripts/pyodide-assets.mjs && npm run learn:export",
     "build": "next build",
     "start": "node scripts/start.mjs",
+    "learn:seed": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolve.mjs scripts/learn-seed.ts",
+    "learn:export": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolve.mjs scripts/learn-export.ts",
     "auth:recover": "node --experimental-strip-types --no-warnings --import ./scripts/ts-resolve.mjs scripts/auth-recover.ts",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
@@ -26,6 +28,7 @@
     "@codemirror/legacy-modes": "^6.5.1",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.38.6",
+    "@fontsource-variable/anek-latin": "5.3.1",
     "@fontsource-variable/bricolage-grotesque": "5.2.8",
     "@fontsource-variable/inter": "5.2.5",
     "@fontsource/dm-sans": "^5.3.0",
@@ -38,6 +41,7 @@
     "nodemailer": "^9.0.5",
     "pg": "^8.16.3",
     "playwright": "^1.56.1",
+    "pyodide": "314.0.8",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

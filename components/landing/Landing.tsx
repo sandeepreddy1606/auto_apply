@@ -12,6 +12,8 @@ import type { FormEvent, ReactNode } from 'react'
 import BrandMark from '@/components/BrandMark'
 import { ArrowRightIcon, CheckIcon } from '@/components/Icons'
 
+import { SiteFooter, SiteNav } from './SiteChrome'
+
 // ---------- the opening: roles and what Kadamly lines up for each (examples) ----------
 
 interface RoleView {
@@ -44,7 +46,7 @@ const ROLES: RoleView[] = [
     jobs: [['Full-Stack Engineer', 'Openroot', 89], ['Software Engineer, Product', 'Pebble Health', 85], ['SDE I, Growth', 'Monsoon Labs', 81]],
     before: 'Made a web app for the team', after: 'Shipped a Next.js and Postgres app that three teams use daily',
     question: 'Design the data model for a team task tracker.',
-    course: ['System Design', 'Worked example: a photo-sharing app'],
+    course: ['System Design', 'SQL, NoSQL and indexes'],
   },
   {
     id: 'data', label: 'Data engineer',
@@ -96,26 +98,6 @@ function signupHref(role: string): string {
 
 // ---------- pieces ----------
 
-function Nav() {
-  return (
-    <header className="ld-nav">
-      <div className="ld-wrap ld-nav-in">
-        <a className="ld-brand" href="/" aria-label="Kadamly home"><BrandMark className="ld-mark" />kadamly</a>
-        <nav aria-label="On this page">
-          <a href="#jobs">Jobs</a>
-          <a href="#interviews">Interviews</a>
-          <a href="#courses">Courses</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#companies">For companies</a>
-        </nav>
-        <div className="ld-nav-act">
-          <a className="ld-link" href="/login">Sign in</a>
-          <a className="ld-btn sm" href="/signup">Start free</a>
-        </div>
-      </div>
-    </header>
-  )
-}
 
 function Opening() {
   const [pick, setPick] = useState('backend')
@@ -330,9 +312,9 @@ function CourseFigure() {
 }
 
 const COURSES: [string, string, string][] = [
-  ['Interview Patterns (Python)', '14 modules · 31 lessons · 128 problems', 'The patterns behind most coding interview questions.'],
-  ['Data Structures and Algorithms with Java', '31 modules · 134 topics · Java runs in your browser', 'From your first Java program to interview-level problems. Searching is open now; the rest is being written.'],
-  ['System Design', '9 modules · 20 lessons', 'Design systems that scale, and explain the trade-offs out loud.'],
+  ['Interview Patterns (Python)', '14 modules · 31 topics · Python runs in your browser', 'The patterns behind most coding interview questions: 88 tested problems to solve in the browser, plus 128 practice links.'],
+  ['Data Structures and Algorithms with Java', '31 modules · 133 topics · Java runs in your browser', 'From your first Java program to interview-level problems. Every topic is open, with runnable examples, tested problems and a quiz.'],
+  ['System Design', '9 modules · 20 topics · a design exercise in each', 'Design systems that scale, and explain the trade-offs out loud. Every topic ends with a design to sketch against a checklist.'],
 ]
 
 function Pricing() {
@@ -502,8 +484,8 @@ function Close() {
 
 export default function Landing() {
   return (
-    <div className="ld">
-      <Nav />
+    <div className="ld" id="top">
+      <SiteNav />
       <main>
         <Opening />
         <Staircase />
@@ -530,19 +512,7 @@ export default function Landing() {
         <Faq />
         <Close />
       </main>
-      <footer className="ld-foot">
-        <div className="ld-wrap ld-foot-in">
-          <p className="ld-brand"><BrandMark className="ld-mark" />kadamly</p>
-          <p className="ld-tag">Step by step to the offer.</p>
-          <nav aria-label="Footer">
-            <a href="#pricing">Pricing</a>
-            <a href="#companies">For companies</a>
-            <a href="/login">Sign in</a>
-            <a href="/signup">Create an account</a>
-          </nav>
-          <p className="ld-copy-r">© {new Date().getFullYear()} Kadamly</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

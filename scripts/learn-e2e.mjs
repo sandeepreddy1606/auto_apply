@@ -33,6 +33,8 @@ const u = await sql.one('SELECT id FROM users ORDER BY id LIMIT 1');
 await sql.run('DELETE FROM learn_progress WHERE user_id = ?', [Number(u.id)]).catch(() => {});
 await sql.run('DELETE FROM learn_attempts WHERE user_id = ?', [Number(u.id)]).catch(() => {});
 await sql.run('DELETE FROM learn_activity WHERE user_id = ?', [Number(u.id)]).catch(() => {});
+const { seedCourses } = await import('./lib/learn/catalog.ts'); const { SOURCE_COURSES } = await import('./lib/learn/source.ts');
+await seedCourses(SOURCE_COURSES);
 const s = await a.createSession(Number(u.id), true, { userAgent: 'learn-e2e' }); console.log('TOKEN=' + s.token);
 process.exit(0)`)
 const token = /TOKEN=(\S+)/.exec(seed.stdout)?.[1]
@@ -79,7 +81,7 @@ try {
   await pg.goto(`${API}/courses`, { waitUntil: 'networkidle' })
   await pg.waitForSelector('.cx-card.java')
   const card = await pg.$eval('.cx-card.java', (e) => e.textContent)
-  check('the Courses page shows the DSA with Java card', /Data Structures and Algorithms with Java/.test(card) && /134 topics/.test(card))
+  check('the Courses page shows the DSA with Java card', /Data Structures and Algorithms with Java/.test(card) && /133 topics/.test(card))
   check('no course card shows its stages', !(await pg.$('.cc-route')))
   await pg.screenshot({ path: path.join(out, '1-courses.png'), fullPage: true })
 
@@ -88,15 +90,14 @@ try {
   await pg.waitForURL(/\/learn\/dsa-java$/)
   // The heading shows "…" until your progress has loaded.
   await pg.waitForFunction(() => !/^…$/.test(document.querySelector('.cz-hero h2')?.textContent ?? '…'), null, { timeout: 15000 }).catch(() => {})
-  check('the home says what to start with', /Binary search/.test(await pg.$eval('.cz-hero', (e) => e.textContent)))
+  check('a new learner is told to start with the first topic', /How this course works/.test(await pg.$eval('.cz-hero', (e) => e.textContent)))
   const modules = await pg.$$eval('.cz-mod', (els) => els.length)
   check('the curriculum lists every module, in parts', modules >= 25 && (await pg.$$('.cz-part')).length === 5, String(modules))
-  check('topics not written yet are marked, not openable', Boolean(await pg.$('.cz-topic.planned[aria-disabled="true"]')) && !(await pg.$('.cz-topic.planned button')))
+  check('every topic is written, none marked planned', !(await pg.$('.cz-topic.planned')))
   await pg.screenshot({ path: path.join(out, '2-home.png'), fullPage: true })
 
   // ---------- a topic, stage by stage ----------
-  await pg.click('.cz-hero .cz-continue')
-  await pg.waitForURL(/\/learn\/dsa-java\/binary-search/)
+  await pg.goto(`${API}/learn/dsa-java/binary-search`, { waitUntil: 'load' })
   // A topic not begun opens on its start screen: goals, the five steps, one way in.
   await pg.waitForSelector('.ti-main')
   check('Start screen: goals, five steps with minutes, the way in', (await pg.$$('.ti-goals li')).length >= 1 && (await pg.$$('.ti-steps li')).length === 5 && /Start with Read/.test(await pg.$eval('.ti-cta', (e) => e.textContent)))

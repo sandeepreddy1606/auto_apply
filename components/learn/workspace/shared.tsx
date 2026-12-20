@@ -5,15 +5,17 @@ import type { ReactNode } from 'react'
 
 import { ArrowRightIcon, ChevronLeft } from '@/components/Icons'
 import type { LearnSummary } from '@/components/learn/useLearn'
-import type { LearnCourse, Topic } from '@/lib/learn'
+import type { CourseOutline, PublicTopic } from '@/lib/learn/public'
 import type { StageId } from '@/lib/learn/stages'
 
 export type Send = <T = Record<string, unknown>>(event: Record<string, unknown>) => Promise<T>
 
 export interface StageProps {
   slug: string
-  course: LearnCourse
-  t: Topic
+  /** The course's outline (no lessons). */
+  course: CourseOutline
+  /** This topic, as sent to the learner (no answers, solutions or hidden tests). */
+  t: PublicTopic
   s: LearnSummary | null
   send: Send
   /** Goes up by one each time the learner presses Hint in the top bar. */

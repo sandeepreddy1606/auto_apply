@@ -1,9 +1,11 @@
 /**
  * Record learning: a step finished, a quiz answer (graded here), an
- * assessment or review (graded here), a problem verdict, a visit, or active
- * time. Returns the topic's mastery after the change.
+ * assessment question checked (graded here, not recorded), an assessment or
+ * review (graded here), a problem submission (its output judged here against
+ * every test), a visit, or active time. Returns the topic's mastery after the
+ * change (lib/learn/store.ts).
  *
- *   POST { type: 'visit' | 'step' | 'quiz' | 'assessment' | 'review' | 'problem' | 'active', ... }
+ *   POST { type: 'visit' | 'step' | 'quiz' | 'check' | 'assessment' | 'review' | 'problem' | 'active', ... }
  */
 import { record } from '@/lib/learn/store'
 import type { LearnEvent } from '@/lib/learn/store'
@@ -13,7 +15,7 @@ export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ course: string }> }
 
-const TYPES = new Set(['visit', 'step', 'quiz', 'assessment', 'review', 'problem', 'active'])
+const TYPES = new Set(['visit', 'step', 'quiz', 'check', 'assessment', 'review', 'problem', 'active'])
 
 export const POST = handler(async (req: Request, ctx: Ctx) => {
   const b = await readJson<Record<string, unknown>>(req)

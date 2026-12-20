@@ -1,6 +1,6 @@
 /**
- * The interactive courses (DSA with Java first): plain data, rendered by
- * shared components. A course has parts, a part has modules, a module has
+ * The interactive courses: plain data, stored in the database (lib/learn/catalog.ts)
+ * and rendered by shared components. A course has parts, a part has modules, a module has
  * topics, and every topic is taught in the same ten steps, then practised
  * with problems and closed by an assessment. Nothing here is a component:
  * a new topic, or a new course, is new data.
@@ -27,6 +27,17 @@ export const STEP_LABEL: Record<StepId, string> = {
   master: 'Master it',
 }
 
+/** What a course's learners write: Java, Python, or designs (no code). */
+export type CourseLang = 'java' | 'python' | 'design'
+
+/** A step's name in a course of this language ("In Java", "In Python", "In practice"). */
+export function stepLabel(step: StepId, lang: CourseLang = 'java'): string {
+  if (step === 'java') return lang === 'python' ? 'In Python' : lang === 'design' ? 'In practice' : 'In Java'
+  if (lang === 'design' && step === 'dryrun') return 'Walkthrough'
+  if (lang === 'design' && step === 'complexity') return 'The numbers'
+  return STEP_LABEL[step]
+}
+
 // ---------- blocks: what a step is made of ----------
 
 export type Block =
@@ -37,6 +48,8 @@ export type Block =
   | { t: 'tip'; tone?: 'tip' | 'warn' | 'key'; title?: string; text: string }
   /** Java you can run (and edit) in place. `expect` is checked by the content tests. */
   | { t: 'java'; title?: string; code: string; expect?: string; runnable?: boolean; note?: string }
+  /** Python you can run (and edit) in place, on Pyodide in the browser. `expect` is checked by the content tests. */
+  | { t: 'python'; title?: string; code: string; expect?: string; runnable?: boolean; note?: string }
   /** An algorithm animation, driven by a tracer in lib/learn/viz. */
   | { t: 'viz'; viz: string; input?: unknown; title?: string; caption?: string }
   /** A hands-on sandbox (push and pop a stack, build a list…). */
@@ -154,28 +167,56 @@ export interface Topic {
   }
   takeaways: string[]
   sources: Source[]
+  /** Further problems elsewhere (free, e.g. LeetCode), easiest first, each with the trick that unlocks it. */
+  morePractice?: { title: string; url: string; level?: string; hint?: string }[]
+  /**
+   * Design courses: the exercise for the Design it stage. The learner writes a
+   * design, then checks it against the checklist (what a strong answer covers).
+   */
+  design?: DesignExercise
 }
 
-export interface LModule {
+export interface DesignExercise {
+  prompt: string
+  /** What a strong answer covers, in order. */
+  checklist: string[]
+  /** Nudges, opened one at a time. */
+  hints?: string[]
+  /** Fraction of the checklist to tick before it counts (default 0.7). */
+  pass?: number
+}
+
+export interface LModule<T = Topic> {
   id: string
   title: string
   goal: string
-  topics: Topic[]
+  topics: T[]
   /** Topics written later: listed in the curriculum, not yet openable. */
   planned?: { id: string; title: string }[]
 }
 
-export interface Part {
+export interface Part<T = Topic> {
   id: string
   title: string
-  modules: LModule[]
+  /** What the part covers, in a line (the course page shows it). */
+  summary?: string
+  /** A name short enough for the module map. */
+  short?: string
+  modules: LModule<T>[]
 }
 
-export interface LearnCourse {
+/**
+ * A course. As authored (and as stored), its topics are whole `Topic`s; the
+ * learner's browser only ever gets an outline (`CourseOutline` in
+ * lib/learn/public.ts), with a `TopicHead` for each topic.
+ */
+export interface LearnCourse<T = Topic> {
   slug: string
+  /** What learners write (default java). */
+  lang?: CourseLang
   title: string
   short: string
   description: string
   level: string
-  parts: Part[]
+  parts: Part<T>[]
 }

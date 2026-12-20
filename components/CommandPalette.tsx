@@ -28,8 +28,9 @@ const PAGES: [string, string, Icon, string?][] = [
   ['/courses', 'Courses', BookIcon, 'DSA and system design prep'],
   ['/learn/dsa-java', 'Data Structures and Algorithms with Java', BookIcon, 'Course'],
   ['/learn/dsa-java/playground', 'Java playground', BookIcon, 'Write and run Java'],
-  ['/courses/dsa', 'Interview patterns (Python)', BookIcon, 'Course'],
-  ['/courses/system-design', 'System Design', BookIcon, 'Course'],
+  ['/learn/python-patterns', 'Interview Patterns (Python)', BookIcon, 'Course'],
+  ['/learn/python-patterns/playground', 'Python playground', BookIcon, 'Write and run Python'],
+  ['/learn/system-design', 'System Design', BookIcon, 'Course'],
   ['/interviews', 'Interviews', MicIcon, 'Interview practice'],
 ]
 const SETTINGS: [string, string, Icon][] = [

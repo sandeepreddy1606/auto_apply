@@ -15,6 +15,9 @@ import BrandMark from '@/components/BrandMark'
 
 export const AUTH_ROUTES = ['/login', '/signup', '/forgot']
 export const isAuthRoute = (p: string) => AUTH_ROUTES.some((r) => p === r || p.startsWith(`${r}/`))
+/** Public pages anyone can read, signed in or not: the legal pages. */
+export const PUBLIC_PAGES = ['/privacy', '/terms', '/refunds']
+export const isPublicPage = (p: string) => PUBLIC_PAGES.includes(p)
 
 interface AuthContextValue {
   status: AuthStatus | null
@@ -91,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     // Signed out at the home address: the landing page (app/page.tsx), not a redirect.
-    if (pathname === '/') return
+    if (pathname === '/' || isPublicPage(pathname)) return
     if (onAuthPage) {
       // Send you to the screen that matches the app's state.
       if (status.state !== 'login' && pathname === '/login') router.replace('/signup')
@@ -135,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   let body: ReactNode
   // The home address decides for itself: the landing page signed out, the Overview signed in.
-  if (pathname === '/') body = children
+  if (pathname === '/' || isPublicPage(pathname)) body = children
   else if (onAuthPage) body = status ? children : <Splash offline={offline} />
   else body = status?.state === 'ready' ? children : <Splash offline={offline} />
 

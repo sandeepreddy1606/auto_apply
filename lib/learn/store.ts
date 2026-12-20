@@ -1,32 +1,58 @@
 /**
  * Stored learning: topic progress, attempts and daily activity (migration 15),
- * per user. Quiz and assessment answers are graded here, against the course
- * content, so a score always means what it says. Problem verdicts come from
- * the runner (lib/learn/harness.ts).
+ * per user. Everything is judged here, against the course in the database
+ * (lib/learn/catalog.ts), so a score always means what it says: quiz and
+ * assessment answers are graded here, and a problem submission sends the
+ * program's output, which is checked here against tests the browser never
+ * sees (lib/learn/harness.ts `judge`).
  */
 import { parseJson, sql } from '@/lib/server/db'
 import { HttpError } from '@/lib/server/http'
 import { currentUserId } from '@/lib/server/tenant'
 import { longestStreak, streakOf } from '@/lib/courses'
 
-import { findLearnCourse, topicsOf } from './index'
+import { loadCourse } from './catalog'
+import { judge } from './harness'
+import type { Judged, RunOutput } from './harness'
+import { topicsOf } from './index'
+import { answerOf } from './public'
 import { afterReview, badgesOf, firstReview, masteryOf, nextProblem, recommend, recurringErrors, skillsOf, isStrong, isWeak, DAILY_GOAL_MIN } from './mastery'
 import type { Attempt, AttemptKind, Mastery, TopicRow } from './mastery'
-import type { LearnCourse, QuizItem, StepId, Topic } from './types'
+import type { LearnCourse, Problem, QuizItem, StepId, Topic } from './types'
 import { STEP_IDS } from './types'
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 
-function courseOr404(slug: string): LearnCourse {
-  const c = findLearnCourse(slug)
+export async function courseOr404(slug: string): Promise<LearnCourse> {
+  const c = await loadCourse(slug)
   if (!c) throw new HttpError(404, 'No such course.', 'not_found')
   return c
 }
 
-function topicOr404(c: LearnCourse, id: string): Topic {
+export function topicOr404(c: LearnCourse, id: string): Topic {
   const t = topicsOf(c).find((r) => r.topic.id === id)?.topic
   if (!t) throw new HttpError(404, 'No such topic.', 'not_found')
   return t
+}
+
+export function problemOr404(t: Topic, id: string): Problem {
+  const p = t.problems.find((x) => x.id === id)
+  if (!p) throw new HttpError(404, 'No such problem.', 'not_found')
+  return p
+}
+
+// ---------- solutions opened ----------
+
+/** Record that the learner opened a solution (a problem's, or a design checklist). */
+export async function markRevealed(course: string, itemId: string): Promise<void> {
+  await sql.run(
+    'INSERT INTO learn_reveals (user_id, course, item_id, at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, course, item_id) DO NOTHING',
+    [currentUserId(), course, itemId, new Date().toISOString()],
+  )
+}
+
+async function wasRevealed(course: string, itemId: string): Promise<boolean> {
+  return Boolean(await sql.one('SELECT 1 AS x FROM learn_reveals WHERE user_id = ? AND course = ? AND item_id = ?', [currentUserId(), course, itemId]))
 }
 
 // ---------- reading ----------
@@ -133,13 +159,31 @@ export type LearnEvent =
   | { type: 'visit'; topic: string }
   | { type: 'step'; topic: string; step: StepId; day?: string }
   | { type: 'quiz'; topic: string; item: string; answer: unknown; day?: string }
+  /** An assessment question answered: right or not, at once. Not recorded (the assessment is, when it's handed in). */
+  | { type: 'check'; topic: string; item: string; answer: unknown }
   | { type: 'assessment'; topic: string; answers: Record<string, unknown>; day?: string }
   | { type: 'review'; topic: string; answers: Record<string, unknown>; day?: string }
-  | { type: 'problem'; topic: string; problem: string; verdict: string; passed: number; total: number; errorKind?: string; hints: number; revealed: boolean; day?: string }
+  /** A submission: what the program printed on every test's input (see `judge`). */
+  | { type: 'problem'; topic: string; problem: string; marker: string; run: RunOutput; hints: number; revealed?: boolean; day?: string }
   | { type: 'active'; ms: number; day: string }
 
+/** Most a submission's output can be (the judge only reads the result lines). */
+const MAX_STDOUT = 1_000_000
+
+function runOf(v: unknown): RunOutput {
+  const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const errors = Array.isArray(r.compileErrors) ? r.compileErrors.slice(0, 50).map((x) => ({ line: Number((x as { line?: unknown })?.line) || 0, message: String((x as { message?: unknown })?.message ?? '').slice(0, 500) })) : undefined
+  return {
+    stdout: typeof r.stdout === 'string' ? r.stdout.slice(0, MAX_STDOUT) : '',
+    ...(errors?.length ? { compileErrors: errors } : {}),
+    ...(typeof r.crashed === 'string' ? { crashed: r.crashed.slice(0, 500) } : {}),
+    ...(r.timedOut ? { timedOut: true } : {}),
+    ...(r.buildFailed ? { buildFailed: true } : {}),
+  }
+}
+
 export async function record(slug: string, e: LearnEvent): Promise<Record<string, unknown>> {
-  const c = courseOr404(slug)
+  const c = await courseOr404(slug)
   const day = 'day' in e && e.day && DAY_RE.test(e.day) ? e.day : new Date().toISOString().slice(0, 10)
   if (e.type === 'active') {
     await bumpActivity(c.slug, day, Math.min(Math.max(0, Number(e.ms) || 0), 5 * 60_000), 0)
@@ -166,7 +210,12 @@ export async function record(slug: string, e: LearnEvent): Promise<Record<string
       if (!q) throw new HttpError(404, 'No such question.')
       const ok = grade(q, e.answer)
       await addAttempt(c.slug, { topicId: t.id, kind: 'quiz', itemId: q.id, ok, hints: 0, revealed: false, concepts: [q.concept] })
-      return { ok, why: q.why, mastery: await settle(c, t) }
+      return { ok, why: q.why, answer: answerOf(q), mastery: await settle(c, t) }
+    }
+    case 'check': {
+      const q = t.assessment.quiz.find((x) => x.id === e.item)
+      if (!q) throw new HttpError(404, 'No such question.')
+      return { ok: grade(q, e.answer), why: q.why, answer: answerOf(q) }
     }
     case 'assessment':
     case 'review': {
@@ -174,7 +223,7 @@ export async function record(slug: string, e: LearnEvent): Promise<Record<string
         ? t.assessment.quiz
         : t.assessment.quiz.filter((q) => Object.hasOwn(e.answers ?? {}, q.id))
       if (!items.length) throw new HttpError(400, 'Answer the questions first.')
-      const results = items.map((q) => ({ id: q.id, ok: grade(q, (e.answers ?? {})[q.id]), why: q.why, concept: q.concept }))
+      const results = items.map((q) => ({ id: q.id, ok: grade(q, (e.answers ?? {})[q.id]), why: q.why, answer: answerOf(q), concept: q.concept }))
       const score = results.filter((r) => r.ok).length / results.length
       for (const r of results) await addAttempt(c.slug, { topicId: t.id, kind: e.type, itemId: r.id, ok: r.ok, score, hints: 0, revealed: false, concepts: [r.concept] })
       const pass = t.assessment.pass ?? 0.8
@@ -187,19 +236,34 @@ export async function record(slug: string, e: LearnEvent): Promise<Record<string
       return { score, passed: score >= pass, results, mastery: await settle(c, t) }
     }
     case 'problem': {
-      const p = t.problems.find((x) => x.id === e.problem)
-      if (!p) throw new HttpError(404, 'No such problem.')
-      const ok = e.verdict === 'accepted' && Number(e.passed) === Number(e.total) && Number(e.total) > 0
+      const p = problemOr404(t, e.problem)
+      if (typeof e.marker !== 'string' || !/^@@[\w-]{6,40}@@$/.test(e.marker)) throw new HttpError(400, 'Run the tests from the page, then submit.')
+      const judged = judge(p, p.tests, e.marker, runOf(e.run))
+      const ok = judged.verdict === 'accepted' && judged.passed === judged.total && judged.total > 0
+      const revealed = Boolean(e.revealed) || await wasRevealed(c.slug, p.id)
       await addAttempt(c.slug, {
-        topicId: t.id, kind: 'problem', itemId: p.id, ok, verdict: String(e.verdict).slice(0, 20),
-        errorKind: e.errorKind ? String(e.errorKind).slice(0, 80) : null, score: Number(e.total) ? Number(e.passed) / Number(e.total) : 0,
-        hints: Math.max(0, Math.min(3, Number(e.hints) || 0)), revealed: Boolean(e.revealed), concepts: p.concepts, difficulty: p.difficulty,
+        topicId: t.id, kind: 'problem', itemId: p.id, ok, verdict: judged.verdict,
+        errorKind: judged.errorKind ? judged.errorKind.slice(0, 80) : null, score: judged.total ? judged.passed / judged.total : 0,
+        hints: Math.max(0, Math.min(3, Number(e.hints) || 0)), revealed, concepts: p.concepts, difficulty: p.difficulty,
       })
       await upsertRow(c.slug, t.id, (r) => ({ ...r, lastSeenAt: now }))
       if (ok) await bumpActivity(c.slug, day, 0, 1)
-      return { ok, mastery: await settle(c, t) }
+      return { ok, judged: forLearner(judged, p), mastery: await settle(c, t) }
     }
   }
+}
+
+/**
+ * A judged submission as the learner sees it: every case's status, and for
+ * the first case that went wrong, its test (input, expected output and note),
+ * so they can see what broke. Other hidden tests stay hidden.
+ */
+export type LearnerJudged = Judged & { failed?: { index: number; args: unknown[]; expect: unknown; note?: string } }
+
+function forLearner(j: Judged, p: Problem): LearnerJudged {
+  const bad = j.cases.find((x) => x.status === 'fail' || x.status === 'error')
+  const test = bad ? p.tests[bad.index] : undefined
+  return test ? { ...j, failed: { index: bad!.index, args: test.args, expect: test.expect, ...(test.note ? { note: test.note } : {}) } } : j
 }
 
 // ---------- the dashboard ----------
@@ -208,7 +272,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 export async function summary(slug: string, today = localDay(new Date())) {
-  const c = courseOr404(slug)
+  const c = await courseOr404(slug)
   const [rows, attempts, activity] = await Promise.all([rowsOf(c.slug), attemptsOf(c.slug), activityOf(c.slug)])
   const row = new Map(rows.map((r) => [r.topicId, r]))
   const topics = topicsOf(c)
@@ -259,6 +323,8 @@ export async function summary(slug: string, today = localDay(new Date())) {
       longestStreak: longestStreak(days),
       last7,
     },
+    /** Days with study in this course (YYYY-MM-DD → items finished, at least 1). */
+    days,
     skills: { weak: skills.filter(isWeak).slice(0, 4), strong: skills.filter(isStrong).slice(-4).reverse() },
     errors: recurringErrors(attempts).slice(0, 3),
     recommendations: recs.slice(0, 4),

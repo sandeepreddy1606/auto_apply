@@ -1,32 +1,37 @@
 'use client'
 
 /**
- * Courses home: the lesson to pick up (or, for a new learner, the one to start
+ * Courses home: the topic to pick up (or, for a new learner, the one to start
  * with) beside this week's study days and a weekly goal; then every course as
  * a card you can filter by status; and, before anything is started, the order
  * to take the courses in. The month calendar opens from "Activity history".
+ *
+ * All three courses are interactive (/learn); their outlines come from the
+ * server (/api/learn/courses). Study days recorded by the old reading-only
+ * courses still count toward streaks and the history.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import StudyCalendar from '@/components/courses/StudyCalendar'
-import { doneIn, useCourseProgress } from '@/components/courses/useCourseProgress'
+import { useCourseProgress } from '@/components/courses/useCourseProgress'
 import { ArrowRightIcon, BookIcon, CheckIcon, ClockIcon, CodeIcon, LayersIcon, XIcon } from '@/components/Icons'
+import { useCourses } from '@/components/learn/useCourse'
 import { useLearn } from '@/components/learn/useLearn'
 import type { LearnSummary } from '@/components/learn/useLearn'
 import { useNavigate } from '@/components/Navigation'
-import { COURSES, findCourse, lessonsOf, localDay, longestStreak, nextLesson, problemsOf, statsOf, streakOf } from '@/lib/courses'
-import type { Course, CourseProgress, LessonRef } from '@/lib/courses'
-import { courseCounts, LEARN_COURSES, topicsOf } from '@/lib/learn'
-import type { LearnCourse } from '@/lib/learn'
+import { localDay, longestStreak, streakOf } from '@/lib/courses'
+import { courseCounts, topicsOf } from '@/lib/learn'
+import type { TopicRef as Ref } from '@/lib/learn'
+import type { CourseOutline as LearnCourse, TopicHead } from '@/lib/learn/public'
 
-const dsa = findCourse('dsa')!
-const sd = findCourse('system-design')!
-const JAVA = LEARN_COURSES[0]
-const DSA_PROBLEMS = problemsOf(dsa).length
-const TOTAL_LESSONS = COURSES.reduce((n, c) => n + statsOf(c).lessons, 0)
-const TOTAL_EXERCISES = COURSES.reduce((n, c) => n + statsOf(c).exercises, 0)
-/** Planned topics have no length yet; about 20 minutes each is the estimate. */
+type TopicRef = Ref<TopicHead>
+/** The order to take them in: patterns first, Java as a deep-dive, design last. */
+const PY_SLUG = 'python-patterns'
+const JAVA_SLUG = 'dsa-java'
+const SD_SLUG = 'system-design'
+const PATH = [PY_SLUG, JAVA_SLUG, SD_SLUG]
+/** Topics without a length estimate: about 20 minutes each. */
 const MIN_PER_TOPIC = 20
 
 const GOAL_KEY = 'courses.weeklyGoal'
@@ -35,19 +40,34 @@ const WEEK = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 
 type Tab = 'all' | 'progress' | 'new'
 type Tone = 'rust' | 'java' | 'green'
+type Nav = ReturnType<typeof useNavigate>
 
-/** The course and lesson to resume: the most recently opened unfinished course, else the first unfinished. */
-function resumePoint(p: CourseProgress | null) {
-  if (!p) return null
-  const started = COURSES.filter((c) => p.last[c.slug])
-  const pick = started.find((c) => nextLesson(c, p)) ?? COURSES.find((c) => nextLesson(c, p))
-  if (!pick) return null
-  return { course: pick, ref: nextLesson(pick, p)!, started: started.includes(pick) }
-}
+interface Entry { course: LearnCourse; s: LearnSummary | null }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const lessonMeta = (r: LessonRef, readOnly = false) =>
-  r.lesson.practice?.length ? `${r.lesson.minutes} min · ${plural(r.lesson.practice.length, 'problem')}` : r.lesson.exercise ? `${r.lesson.minutes} min · design exercise` : `${r.lesson.minutes} min${readOnly ? ' read' : ''}`
+const modulesOf = (c: LearnCourse) => c.parts.flatMap((p) => p.modules)
+const startedIn = (s: LearnSummary | null) => Boolean(s && (s.recent.length || s.stats.solved || s.stats.mastered))
+const isDone = (s: LearnSummary | null, id: string) => s?.topics[id]?.mastered ?? false
+/** When the learner last opened anything in this course (ISO), or ''. */
+const lastSeen = (s: LearnSummary | null) => Object.values(s?.rows ?? {}).reduce((m, r) => (r.lastSeenAt && r.lastSeenAt > m ? r.lastSeenAt : m), '')
+
+/** The topic the course recommends next, else its first topic. */
+function hereIn(c: LearnCourse, s: LearnSummary | null): TopicRef | undefined {
+  const refs = topicsOf(c)
+  const rec = s?.recommendations.find((r) => r.kind === 'continue' || r.kind === 'next' || r.kind === 'prerequisite')
+  return (rec?.topicId ? refs.find((r) => r.topic.id === rec.topicId) : undefined) ?? refs.find((r) => !isDone(s, r.topic.id))
+}
+
+const topicMeta = (c: LearnCourse, t: TopicRef['topic']) =>
+  t.problems.length ? `${t.minutes} min · ${plural(t.problems.length, 'problem')}` : t.shape.design ? `${t.minutes} min · design exercise` : `${t.minutes} min`
+
+/** The course to resume: the one opened most recently, else the first unfinished one on the path. */
+function resumePoint(entries: Entry[]) {
+  const open = entries.filter((e) => startedIn(e.s) && hereIn(e.course, e.s)).sort((a, b) => (lastSeen(a.s) < lastSeen(b.s) ? 1 : -1))
+  const pick = open[0] ?? entries.find((e) => hereIn(e.course, e.s))
+  if (!pick) return null
+  return { ...pick, ref: hereIn(pick.course, pick.s)!, started: startedIn(pick.s) }
+}
 
 /** Monday to Sunday of the current week, as YYYY-MM-DD. */
 function thisWeek(now = new Date()) {
@@ -56,6 +76,13 @@ function thisWeek(now = new Date()) {
     const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i)
     return { day: localDay(d), date: d.getDate() }
   })
+}
+
+/** Every study day across the courses (and the old reading-only courses), items summed. */
+function mergeDays(...all: (Record<string, number> | undefined)[]) {
+  const out: Record<string, number> = {}
+  for (const days of all) for (const [d, n] of Object.entries(days ?? {})) out[d] = (out[d] ?? 0) + n
+  return out
 }
 
 function useWeeklyGoal() {
@@ -78,24 +105,33 @@ function useWeeklyGoal() {
 export default function CoursesPage() {
   const navigate = useNavigate()
   const { progress } = useCourseProgress()
-  const { summary: js } = useLearn(JAVA.slug)
-  const ready = progress !== null
+  const { courses, error } = useCourses()
+  const py = useLearn(PY_SLUG)
+  const java = useLearn(JAVA_SLUG)
+  const sd = useLearn(SD_SLUG)
+  const bySlug: Record<string, LearnSummary | null> = { [PY_SLUG]: py.summary, [JAVA_SLUG]: java.summary, [SD_SLUG]: sd.summary }
+  // Loaded once every course answered (a failed one counts as empty, not as loading forever).
+  const ready = courses !== null && progress !== null && [py, java, sd].every((l) => l.summary || l.error)
+  // In path order; any other course after them.
+  const ordered = [...(courses ?? [])].sort((a, b) => (PATH.indexOf(a.slug) + 1 || 99) - (PATH.indexOf(b.slug) + 1 || 99))
+  const entries: Entry[] = ordered.map((course) => ({ course, s: bySlug[course.slug] ?? null }))
+  const PY = ordered.find((c) => c.slug === PY_SLUG)
+  const JAVA = ordered.find((c) => c.slug === JAVA_SLUG)
+  const SD = ordered.find((c) => c.slug === SD_SLUG)
   const [goal, setGoal] = useWeeklyGoal()
   const [tab, setTab] = useState<Tab>('all')
   const history = useRef<HTMLDialogElement>(null)
   const pathRef = useRef<HTMLElement>(null)
 
-  const days = progress?.days ?? {}
+  const days = mergeDays(progress?.days, py.summary?.days, java.summary?.days, sd.summary?.days)
   const today = localDay()
   const week = thisWeek()
   const sessions = week.filter((d) => days[d.day]).length
-  const resume = resumePoint(progress)
-  // The hero offers "start here" until its course has been opened or a lesson in it finished.
-  const heroStarted = Boolean(resume && (resume.started || doneIn(progress, resume.course.slug, 'lessons').size > 0))
+  const resume = ready ? resumePoint(entries) : null
 
-  const cards = [cardOf(dsa, progress, navigate), learnCardOf(JAVA, js, navigate), ...COURSES.filter((c) => c !== dsa).map((c) => cardOf(c, progress, navigate))]
+  const cards = entries.map((e) => cardOf(e, navigate))
   const anyStarted = cards.some((c) => c.started)
-  const recommend = ready && !anyStarted ? (resume?.course.slug ?? dsa.slug) : null
+  const recommend = ready && !anyStarted && PY ? PY.slug : null
   const inProgress = cards.filter((c) => c.started).length
   const shown = cards.filter((c) => (tab === 'all' ? true : tab === 'progress' ? c.started : !c.started))
 
@@ -104,20 +140,16 @@ export default function CoursesPage() {
       <div className="cx-head">
         <div>
           <h1>Courses</h1>
-          <p>Coding and system design prep, one lesson and one practice set at a time.</p>
+          <p>Coding and system design prep, one topic and one practice set at a time.</p>
         </div>
         <GoalPill sessions={sessions} goal={goal} setGoal={setGoal} />
       </div>
 
       <div className="cx-top">
-        <Hero
-          progress={progress}
-          resume={resume}
-          started={heroStarted}
-          onPath={() => pathRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-        />
-        <WeekPanel days={days} today={today} week={week} ready={ready} progress={progress} sessions={sessions} goal={goal} onHistory={() => history.current?.showModal()} />
+        <Hero ready={ready} resume={resume} onPath={() => pathRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })} />
+        <WeekPanel days={days} today={today} week={week} ready={ready} entries={entries} sessions={sessions} goal={goal} onHistory={() => history.current?.showModal()} />
       </div>
+      {error && <p className="cx-empty" role="alert">Couldn’t load the courses: {error}</p>}
 
       <section aria-labelledby="cx-courses-h">
         <div className="cx-sec-head">
@@ -140,17 +172,17 @@ export default function CoursesPage() {
         )}
       </section>
 
-      {ready && resume && !heroStarted && (
+      {ready && !anyStarted && PY && JAVA && SD && (
         <section className="cx-path" ref={pathRef} aria-labelledby="cx-path-h">
           <div>
             <h3 id="cx-path-h">Not sure where to begin?</h3>
-            <p>Follow this order. It takes most people 8–10 weeks at 5 sessions a week.</p>
+            <p>Follow this order. Each topic ends with a quiz, so you always know whether it stuck.</p>
           </div>
           <ol className="cx-steps">
-            <li className="cur"><button onClick={() => navigate(`/courses/${dsa.slug}/${lessonsOf(dsa)[0].lesson.id}`)}><span className="cx-n">1</span><b>Big-O basics</b><span>{dsa.short} · Module 1</span></button></li>
-            <li><button onClick={() => navigate(`/courses/${dsa.slug}`)}><span className="cx-n">2</span><b>20 coding patterns</b><span>{dsa.short} · Modules 2–{dsa.modules.length}</span></button></li>
-            <li><button onClick={() => navigate(`/learn/${JAVA.slug}`)}><span className="cx-n">3</span><b>Java DSA practice</b><span>Optional deep-dive</span></button></li>
-            <li><button onClick={() => navigate(`/courses/${sd.slug}`)}><span className="cx-n">4</span><b>System design</b><span>After 1+ years of work</span></button></li>
+            <li className="cur"><button onClick={() => navigate(`/learn/${PY.slug}/${topicsOf(PY)[0].topic.id}`)}><span className="cx-n">1</span><b>{topicsOf(PY)[0].topic.title}</b><span>{PY.short} · Module 1</span></button></li>
+            <li><button onClick={() => navigate(`/learn/${PY.slug}`)}><span className="cx-n">2</span><b>The coding patterns</b><span>{PY.short} · Modules 2–{modulesOf(PY).length}</span></button></li>
+            <li><button onClick={() => navigate(`/learn/${JAVA.slug}`)}><span className="cx-n">3</span><b>Java DSA in depth</b><span>Optional deep-dive</span></button></li>
+            <li><button onClick={() => navigate(`/learn/${SD.slug}`)}><span className="cx-n">4</span><b>System design</b><span>After 1+ years of work</span></button></li>
           </ol>
         </section>
       )}
@@ -193,39 +225,39 @@ function GoalPill({ sessions, goal, setGoal }: { sessions: number; goal: number;
 
 // ---------- hero ----------
 
-function Hero({ progress, resume, started, onPath }: { progress: CourseProgress | null; resume: ReturnType<typeof resumePoint>; started: boolean; onPath: () => void }) {
+function Hero({ ready, resume, onPath }: { ready: boolean; resume: ReturnType<typeof resumePoint>; onPath: () => void }) {
   const navigate = useNavigate()
-  if (!progress) {
+  if (!ready) {
     return <section className="cx-hero" aria-busy="true"><div className="hero-skel" aria-hidden="true" /></section>
   }
   if (!resume) {
     return (
       <section className="cx-hero solo" aria-labelledby="cx-hero-h">
         <div className="cx-hero-main">
-          <p className="cx-eyebrow"><StarIcon />Every lesson done</p>
-          <h2 id="cx-hero-h">You finished every lesson.</h2>
+          <p className="cx-eyebrow"><StarIcon />Every topic done</p>
+          <h2 id="cx-hero-h">You finished every topic.</h2>
           <p className="cx-desc">Go back over the problems you needed a hint for, and redo the design exercises against the clock.</p>
         </div>
       </section>
     )
   }
 
-  const { course, ref } = resume
-  const all = lessonsOf(course)
-  const doneLessons = doneIn(progress, course.slug, 'lessons')
-  const solved = doneIn(progress, course.slug, 'problems')
-  const open = () => navigate(`/courses/${course.slug}/${ref.lesson.id}`)
+  const { course, s, ref, started } = resume
+  const all = topicsOf(course)
+  const modules = modulesOf(course)
+  const mi = modules.indexOf(ref.module)
+  const t = ref.topic
+  const open = () => navigate(`/learn/${course.slug}/${t.id}`)
 
-  // The lesson before (when resuming), this one, and what follows.
+  // The topic before (when resuming), this one, and what follows.
   const from = started ? Math.max(0, ref.index - 1) : ref.index
   const ahead = all.slice(from, from + 3)
-  const sameModule = ahead.every((r) => r.moduleIndex === ref.moduleIndex)
+  const sameModule = ahead.every((r) => r.module === ref.module)
 
-  const practice = ref.lesson.practice ?? []
-  const practiceDone = practice.filter((q) => solved.has(q.id)).length
-  const moduleLessons = ref.module.lessons
-  const moduleDone = moduleLessons.filter((l) => doneLessons.has(l.id)).length
-  const bar = practice.length ? practiceDone / practice.length : moduleDone / moduleLessons.length
+  const solved = new Set(s?.solved ?? [])
+  const practiceDone = t.problems.filter((p) => solved.has(p.id)).length
+  const moduleDone = ref.module.topics.filter((x) => isDone(s, x.id)).length
+  const bar = t.problems.length ? practiceDone / t.problems.length : moduleDone / ref.module.topics.length
 
   return (
     <section className="cx-hero" aria-labelledby="cx-hero-h">
@@ -233,31 +265,31 @@ function Hero({ progress, resume, started, onPath }: { progress: CourseProgress 
         {started ? (
           <p className="cx-eyebrow"><PlayFill />Pick up where you left off</p>
         ) : (
-          <p className="cx-eyebrow"><StarIcon />Start here · Recommended first lesson</p>
+          <p className="cx-eyebrow"><StarIcon />Start here · Recommended first topic</p>
         )}
-        <h2 id="cx-hero-h">{ref.lesson.title}</h2>
-        <p className="cx-desc">{ref.lesson.summary}</p>
+        <h2 id="cx-hero-h">{t.title}</h2>
+        <p className="cx-desc">{t.summary}</p>
         <div className="cx-crumbs">
           <span>{course.title}</span>
-          <span>{started ? `Module ${ref.moduleIndex + 1} · ${ref.module.title}` : `Module ${ref.moduleIndex + 1} · Lesson ${ref.index + 1} of ${all.length}`}</span>
-          <span><ClockIcon />{ref.lesson.minutes} min read</span>
+          <span>{started ? `Module ${mi + 1} · ${ref.module.title}` : `Module ${mi + 1} · Topic ${ref.index + 1} of ${all.length}`}</span>
+          <span><ClockIcon />{t.minutes} min</span>
         </div>
         <div className="cx-btns">
-          <button className="cx-btn primary" onClick={open}>{started ? 'Resume lesson' : 'Start lesson'}<ArrowRightIcon /></button>
-          <button className="cx-btn ghost-d" onClick={() => navigate(`/courses/${course.slug}`)}>{started ? 'View syllabus' : 'Preview syllabus'}</button>
+          <button className="cx-btn primary" onClick={open}>{started ? 'Resume topic' : 'Start topic'}<ArrowRightIcon /></button>
+          <button className="cx-btn ghost-d" onClick={() => navigate(`/learn/${course.slug}`)}>{started ? 'View syllabus' : 'Preview syllabus'}</button>
         </div>
         <div className="cx-rp">
           {started ? (
             <>
-              <div className="cx-rp-bar" role="progressbar" aria-label="This lesson" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(bar * 100)}><i style={{ width: `${bar * 100}%` }} /></div>
+              <div className="cx-rp-bar" role="progressbar" aria-label="This topic" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(bar * 100)}><i style={{ width: `${bar * 100}%` }} /></div>
               <small>
-                {practice.length
-                  ? `${Math.round(bar * 100)}% through this lesson · ${practiceDone} of ${plural(practice.length, 'problem')} solved`
-                  : `${moduleDone} of ${plural(moduleLessons.length, 'lesson')} done in this module`}
+                {t.problems.length
+                  ? `${practiceDone} of ${plural(t.problems.length, 'problem')} solved in this topic`
+                  : `${moduleDone} of ${plural(ref.module.topics.length, 'topic')} done in this module`}
               </small>
             </>
           ) : (
-            <small>{practice.length ? `No setup needed: read, then try ${practice.length} short practice ${practice.length === 1 ? 'question' : 'questions'}.` : 'No setup needed: just read along.'}</small>
+            <small>No setup needed: {course.lang === 'design' ? 'read, walk through an example, then sketch a design.' : 'read, watch it run, then solve problems right in the browser.'}</small>
           )}
         </div>
       </div>
@@ -266,15 +298,15 @@ function Hero({ progress, resume, started, onPath }: { progress: CourseProgress 
         <h4>{started ? (sameModule ? 'This module' : 'Your path') : 'Then you’ll learn'}</h4>
         <ol>
           {ahead.map((r) => {
-            const done = doneLessons.has(r.lesson.id)
+            const done = isDone(s, r.topic.id)
             const cur = r.index === ref.index
             return (
-              <li key={r.lesson.id} className={`cx-step ${done ? 'done' : ''} ${cur ? 'cur' : ''}`}>
-                <button onClick={() => navigate(`/courses/${course.slug}/${r.lesson.id}`)}>
+              <li key={r.topic.id} className={`cx-step ${done ? 'done' : ''} ${cur ? 'cur' : ''}`}>
+                <button onClick={() => navigate(`/learn/${course.slug}/${r.topic.id}`)}>
                   <span className="cx-ck">{done ? <CheckIcon /> : cur && started ? <i className="cx-dot" /> : r.index - from + 1}</span>
                   <span>
-                    <b>{r.lesson.title}</b>
-                    <span>{done ? `${r.lesson.minutes} min` : `${lessonMeta(r)}${cur ? (started ? ' · in progress' : ' · start here') : ''}`}</span>
+                    <b>{r.topic.title}</b>
+                    <span>{done ? `${r.topic.minutes} min` : `${topicMeta(course, r.topic)}${cur ? (started ? ' · in progress' : ' · start here') : ''}`}</span>
                   </span>
                 </button>
               </li>
@@ -282,7 +314,7 @@ function Hero({ progress, resume, started, onPath }: { progress: CourseProgress 
           })}
         </ol>
         {started ? (
-          <button className="cx-more" onClick={() => navigate(`/courses/${course.slug}`)}>See all {course.modules.length} modules<ArrowRightIcon /></button>
+          <button className="cx-more" onClick={() => navigate(`/learn/${course.slug}`)}>See all {modules.length} modules<ArrowRightIcon /></button>
         ) : (
           <button className="cx-more" onClick={onPath}>See the full path<ArrowRightIcon /></button>
         )}
@@ -293,18 +325,26 @@ function Hero({ progress, resume, started, onPath }: { progress: CourseProgress 
 
 // ---------- this week ----------
 
-function WeekPanel({ days, today, week, ready, progress, sessions, goal, onHistory }: {
+/** Everything there is to do across the courses. */
+function totalsOf(entries: Entry[]) {
+  const courses = entries.map((e) => e.course)
+  return {
+    topics: courses.reduce((n, c) => n + courseCounts(c).written, 0),
+    problems: courses.filter((c) => c.lang !== 'design').reduce((n, c) => n + courseCounts(c).problems, 0),
+    designs: courses.reduce((n, c) => n + topicsOf(c).filter((r) => r.topic.shape.design).length, 0),
+  }
+}
+
+function WeekPanel({ days, today, week, ready, entries, sessions, goal, onHistory }: {
   days: Record<string, number>; today: string; week: { day: string; date: number }[]; ready: boolean
-  progress: CourseProgress | null; sessions: number; goal: number; onHistory: () => void
+  entries: Entry[]; sessions: number; goal: number; onHistory: () => void
 }) {
   const streak = streakOf(days, today)
   const best = longestStreak(days)
-  const lessons = COURSES.reduce((n, c) => n + doneIn(progress, c.slug, 'lessons').size, 0)
-  const solved = doneIn(progress, dsa.slug, 'problems').size
-  const exercises = COURSES.reduce((n, c) => {
-    const done = doneIn(progress, c.slug, 'lessons')
-    return n + lessonsOf(c).filter((r) => r.lesson.exercise && done.has(r.lesson.id)).length
-  }, 0)
+  const mastered = entries.reduce((n, e) => n + (e.s?.stats.mastered ?? 0), 0)
+  const solved = entries.reduce((n, e) => n + (e.course.lang === 'design' ? 0 : e.s?.stats.solved ?? 0), 0)
+  const designs = entries.filter((e) => e.course.lang === 'design').reduce((n, e) => n + (e.s?.stats.mastered ?? 0), 0)
+  const total = totalsOf(entries)
   const left = goal - sessions
 
   return (
@@ -317,7 +357,7 @@ function WeekPanel({ days, today, week, ready, progress, sessions, goal, onHisto
           <span>
             {!ready ? ' ' : streak
               ? `Best streak: ${plural(best, 'day')}. ${days[today] ? 'Done for today. Nice.' : 'Keep it going today.'}`
-              : best ? `Best streak: ${plural(best, 'day')}. Finish one lesson today to start again.` : 'Finish one lesson today to start a streak.'}
+              : best ? `Best streak: ${plural(best, 'day')}. Finish one step today to start again.` : 'Finish one step today to start a streak.'}
           </span>
         </div>
       </div>
@@ -338,14 +378,14 @@ function WeekPanel({ days, today, week, ready, progress, sessions, goal, onHisto
           {sessions ? (
             <><b>{sessions} of {plural(goal, 'session')}</b> this week. {left > 0 ? `${left === 1 ? 'One' : left} more to hit your goal.` : 'Goal met. Nice work.'}</>
           ) : (
-            <><b>Weekly goal: {plural(goal, 'session')}.</b> A session is a day you finish a lesson or a problem.</>
+            <><b>Weekly goal: {plural(goal, 'session')}.</b> A session is a day you study for a minute or more, or solve something.</>
           )}
         </p>
       </div>
       <div className="cx-totals">
-        <div>Lessons<b>{ready ? lessons : '–'}<small> /{TOTAL_LESSONS}</small></b></div>
-        <div>Problems<b>{ready ? solved : '–'}<small> /{DSA_PROBLEMS}</small></b></div>
-        <div>Exercises<b>{ready ? exercises : '–'}<small> /{TOTAL_EXERCISES}</small></b></div>
+        <div>Topics<b>{ready ? mastered : '–'}<small> /{ready ? total.topics : '–'}</small></b></div>
+        <div>Problems<b>{ready ? solved : '–'}<small> /{ready ? total.problems : '–'}</small></b></div>
+        <div>Designs<b>{ready ? designs : '–'}<small> /{ready ? total.designs : '–'}</small></b></div>
       </div>
     </section>
   )
@@ -372,73 +412,56 @@ interface CardInfo {
   level: string
 }
 
-type Nav = ReturnType<typeof useNavigate>
-
-function cardOf(c: Course, p: CourseProgress | null, navigate: Nav): CardInfo {
-  const s = statsOf(c)
-  const done = doneIn(p, c.slug, 'lessons')
-  const next = p ? nextLesson(c, p) : lessonsOf(c)[0]
-  const started = done.size > 0 || Boolean(p?.last[c.slug])
-  const isSD = c.slug === 'system-design'
-  const syllabus = () => navigate(`/courses/${c.slug}`)
-  const goNext = next ? () => navigate(`/courses/${c.slug}/${next.lesson.id}`) : syllabus
-  return {
-    key: c.slug,
-    tone: isSD ? 'green' : 'rust',
-    icon: isSD ? <LayersIcon /> : <CodeIcon />,
-    tag: isSD ? 'Design · Exercises' : 'Python',
-    title: c.title,
-    desc: c.tagline,
-    meta: [
-      [<LayersIcon key="m" />, plural(s.modules, 'module')],
-      [<BookIcon key="l" />, plural(s.lessons, 'lesson')],
-      [<CodeIcon key="p" />, s.problems ? plural(s.problems, 'problem') : plural(s.exercises, 'design exercise')],
-      [<ClockIcon key="h" />, `~${s.hours} h`],
-    ],
-    done: done.size,
-    total: s.lessons,
-    unit: 'lessons',
-    started,
-    loaded: p !== null,
-    next: next ? { where: `Module ${next.moduleIndex + 1} · Lesson ${next.index + 1}`, title: next.lesson.title, meta: lessonMeta(next, true), go: goNext } : null,
-    go: goNext,
-    syllabus,
-    level: c.level,
-  }
+/** What each course's card says in one line, and how it looks. */
+const LOOK: Record<string, { tone: Tone; icon: ReactNode; tag: string; desc: string; third: (c: LearnCourse) => string }> = {
+  'python-patterns': {
+    tone: 'rust', icon: <CodeIcon />, tag: 'Python · Interactive',
+    desc: 'The patterns behind most coding interview questions, solved in Python in your browser.',
+    third: (c) => plural(courseCounts(c).problems, 'problem'),
+  },
+  'dsa-java': {
+    tone: 'java', icon: <JavaCup />, tag: 'Java · Interactive',
+    desc: 'From your first Java program to interview-level problem solving, in the browser.',
+    third: (c) => plural(courseCounts(c).problems, 'problem'),
+  },
+  'system-design': {
+    tone: 'green', icon: <LayersIcon />, tag: 'Design · Exercises',
+    desc: 'Design systems that scale, and explain the trade-offs out loud.',
+    third: (c) => plural(topicsOf(c).filter((r) => r.topic.shape.design).length, 'design exercise'),
+  },
 }
 
-function learnCardOf(c: LearnCourse, s: LearnSummary | null, navigate: Nav): CardInfo {
+/** A course added later, without a look of its own yet. */
+const PLAIN: (typeof LOOK)[string] = { tone: 'java', icon: <BookIcon />, tag: 'Interactive', desc: '', third: (c) => plural(courseCounts(c).problems, 'problem') }
+
+function cardOf({ course: c, s }: Entry, navigate: Nav): CardInfo {
+  const look = LOOK[c.slug] ?? { ...PLAIN, desc: c.description }
   const counts = courseCounts(c)
-  const mastered = s?.stats.mastered ?? 0
-  const rec = s?.recommendations.find((r) => r.kind === 'continue' || r.kind === 'next' || r.kind === 'prerequisite')
   const refs = topicsOf(c)
-  const here = rec?.topicId ? refs.find((r) => r.topic.id === rec.topicId) : refs[0]
-  const modules = c.parts.flatMap((p) => p.modules)
-  const started = Boolean(s && (s.recent.length || s.stats.solved || mastered))
+  const here = hereIn(c, s)
+  const modules = modulesOf(c)
+  const minutes = refs.reduce((n, r) => n + (r.topic.minutes || MIN_PER_TOPIC), 0)
   const syllabus = () => navigate(`/learn/${c.slug}`)
   const go = here ? () => navigate(`/learn/${c.slug}/${here.topic.id}`) : syllabus
   return {
     key: c.slug,
-    tone: 'java',
-    icon: <JavaCup />,
-    tag: 'Java · Interactive',
+    tone: look.tone,
+    icon: look.icon,
+    tag: look.tag,
     title: c.title,
-    // The card keeps it to one line, like the other courses' taglines.
-    desc: 'From your first Java program to interview-level problem solving, in the browser.',
+    desc: look.desc,
     meta: [
       [<LayersIcon key="m" />, plural(counts.modules, 'module')],
       [<BookIcon key="t" />, plural(counts.topics, 'topic')],
-      [<CodeIcon key="e" />, 'Live code editor'],
-      [<ClockIcon key="h" />, `~${Math.round((counts.topics * MIN_PER_TOPIC) / 60)} h`],
+      [<CodeIcon key="e" />, look.third(c)],
+      [<ClockIcon key="h" />, `~${Math.round(minutes / 60)} h`],
     ],
-    done: mastered,
+    done: s?.stats.mastered ?? 0,
     total: counts.topics,
     unit: 'topics',
-    started,
+    started: startedIn(s),
     loaded: s !== null,
-    next: here
-      ? { where: `Module ${modules.indexOf(here.module) + 1} · ${here.module.title}`, title: here.topic.title, meta: `${here.topic.minutes} min · ${plural(here.topic.problems.length, 'problem')}`, go }
-      : null,
+    next: here ? { where: `Module ${modules.indexOf(here.module) + 1} · ${here.module.title}`, title: here.topic.title, meta: topicMeta(c, here.topic), go } : null,
     go,
     syllabus,
     level: c.level,
@@ -471,13 +494,13 @@ function CourseCard({ c, ready, reco }: { c: CardInfo; ready: boolean; reco: boo
         <button className="cx-next" onClick={c.next.go}>
           <span className="cx-play" aria-hidden="true"><PlayFill /></span>
           <span>
-            <small>{c.started ? 'Up next' : 'First lesson'} · {c.next.where}</small>
+            <small>{c.started ? 'Up next' : 'First topic'} · {c.next.where}</small>
             <b>{c.next.title}</b>
             <span>{c.next.meta}</span>
           </span>
         </button>
       ) : (
-        <p className="cx-next done">Every lesson done. Revisit the problems you needed a hint for.</p>
+        <p className="cx-next done">Every topic done. Revisit the problems you needed a hint for.</p>
       )}
       <div className="cx-c-foot">
         <button className="cx-btn solid" onClick={c.go}>{c.started ? 'Continue' : 'Start course'}<ArrowRightIcon /></button>
@@ -514,6 +537,6 @@ const FlameFill = () => (
 const FlameLine = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 2s5 4.5 5 10a5 5 0 01-10 0c0-2.4 1.3-4 2.5-5 .1 2 1 3 2 3.5C11 8 12 5 12 2z" /></svg>
 )
-const JavaCup = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 18h10a3 3 0 000-6H6zM6 12V6h8a3 3 0 010 6M18 15h2" /></svg>
-)
+function JavaCup() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 18h10a3 3 0 000-6H6zM6 12V6h8a3 3 0 010 6M18 15h2" /></svg>
+}

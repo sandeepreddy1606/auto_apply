@@ -1,16 +1,17 @@
 'use client'
 
 /**
- * The Java playground: write any Java program and run it, in the browser (or
- * on full Java where it's available, for Scanner input and the like).
+ * The course playground: write any program in the course's language and run
+ * it. Java runs in the browser (or on full Java where it's available, for
+ * Scanner input and the like); Python runs in the browser on Pyodide.
  */
 import { use, useEffect, useState } from 'react'
 
-import { JavaBlock } from '@/components/learn/Blocks'
+import { JavaBlock, PythonBlock } from '@/components/learn/Blocks'
 import { useActiveTime } from '@/components/learn/useLearn'
 import { ChevronLeft } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
-import { findLearnCourse } from '@/lib/learn'
+import { useOutline } from '@/components/learn/useCourse'
 
 const START = String.raw`import java.util.*;
 
@@ -29,9 +30,19 @@ public class Main {
 }
 `
 
+const START_PY = `from collections import Counter
+
+nums = [5, 3, 9, 1, 7]
+print("Sorted:", sorted(nums))
+
+count = Counter("the quick brown fox jumps over the lazy dog the end".split())
+print('"the" appears', count["the"], "times")
+`
+
 export default function Playground({ params }: { params: Promise<{ course: string }> }) {
   const { course: slug } = use(params)
-  const course = findLearnCourse(slug)
+  const outline = useOutline(slug)
+  const course = outline.data
   const navigate = useNavigate()
   useActiveTime(slug)
   // "Open in playground" from a topic hands its program over for this one visit.
@@ -45,6 +56,32 @@ export default function Playground({ params }: { params: Promise<{ course: strin
       }
     } catch {}
   }, [])
+  useEffect(() => {
+    if (course?.lang === 'design') navigate(`/learn/${slug}`)
+  }, [course?.lang, slug, navigate])
+  // Which playground depends on the course's language: wait for it.
+  if (!course && !outline.error && !outline.missing) return <div className="lg wide" aria-busy="true" />
+  if (course?.lang === 'python') {
+    return (
+      <div className="lg wide">
+        <header className="lg-head">
+          <button className="lh-back" onClick={() => navigate(`/learn/${slug}`)} aria-label="Back to the course"><ChevronLeft /></button>
+          <div>
+            <h1>Python playground</h1>
+            <p>Write any Python and run it. <kbd>Ctrl</kbd> + <kbd>Enter</kbd> runs. It runs in your browser; the first run loads Python (about 10 MB, then cached).</p>
+          </div>
+        </header>
+        <PythonBlock key={handed ? 'handed' : 'start'} code={handed ?? START_PY} title="main.py" minHeight={420} />
+        <section className="lg-notes">
+          <h2>What runs here</h2>
+          <ul>
+            <li><b>Real Python 3</b> (CPython compiled to WebAssembly), with the standard library: collections, heapq, itertools, functools, math and more. Nothing is sent anywhere.</li>
+            <li><b>input()</b> reads from the Input box, one line per call.</li>
+          </ul>
+        </section>
+      </div>
+    )
+  }
   return (
     <div className="lg wide">
       <header className="lg-head">

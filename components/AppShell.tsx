@@ -12,7 +12,7 @@ import type { ReactNode } from 'react'
 import { api } from '@/lib/api'
 import { career } from '@/lib/career-api'
 
-import { AuthProvider, isAuthRoute, useAuth } from './AuthProvider'
+import { AuthProvider, isAuthRoute, isPublicPage, useAuth } from './AuthProvider'
 import BrandMark from './BrandMark'
 import CommandPalette from './CommandPalette'
 import { BookIcon, BriefcaseIcon, BuildingIcon, GearIcon, GridIcon, KanbanIcon, MicIcon, SearchIcon } from './Icons'
@@ -57,6 +57,7 @@ function Frame({ children }: { children: ReactNode }) {
   if (isAuthRoute(pathname) || pathname === '/welcome') return <>{children}</>
   // The landing page (signed out at /) is the whole window too.
   if (pathname === '/' && status?.state !== 'ready') return <>{children}</>
+  if (isPublicPage(pathname)) return <>{children}</>
   return (
     <>
       <OnboardingGate />

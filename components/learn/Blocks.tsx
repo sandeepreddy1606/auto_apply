@@ -8,18 +8,20 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { AlertIcon, BulbIcon, CheckIcon, PlayIcon } from '@/components/Icons'
 import { ERROR_HELP, errorName, javaNameOfTrap } from '@/lib/learn/harness'
-import type { Block, QuizItem } from '@/lib/learn/types'
+import { PY_ERROR_HELP } from '@/lib/learn/pyharness'
+import type { PublicBlock, PublicQuizItem, QuizAnswer } from '@/lib/learn/public'
 
 import { TRACERS } from '@/lib/learn/viz/tracers'
 
 import JavaEditor from './JavaEditor'
 import { jdkStatus, runInBrowser, runOnJdk, warmJava } from './javaRunner'
 import type { JdkStatus, RunResult } from './javaRunner'
+import { runPythonInBrowser, warmPython } from './pyRunner'
 import VizPlayer from './VizPlayer'
 
 export type Send = <T = Record<string, unknown>>(event: Record<string, unknown>) => Promise<T>
 
-export default function Blocks({ blocks, topic, send }: { blocks: Block[]; topic: string; send: Send }) {
+export default function Blocks({ blocks, topic, send }: { blocks: PublicBlock[]; topic: string; send: Send }) {
   return (
     <div className="lc-blocks">
       {blocks.map((b, i) => <BlockView key={i} b={b} topic={topic} send={send} />)}
@@ -27,7 +29,7 @@ export default function Blocks({ blocks, topic, send }: { blocks: Block[]; topic
   )
 }
 
-function BlockView({ b, topic, send }: { b: Block; topic: string; send: Send }) {
+function BlockView({ b, topic, send }: { b: PublicBlock; topic: string; send: Send }) {
   switch (b.t) {
     case 'p': return <p className="lc-p">{b.text}</p>
     case 'h': return <h3 className="lc-h">{b.text}</h3>
@@ -64,6 +66,7 @@ function BlockView({ b, topic, send }: { b: Block; topic: string; send: Send }) 
         </aside>
       )
     case 'java': return <JavaBlock code={b.code} title={b.title} runnable={b.runnable !== false} note={b.note} />
+    case 'python': return <PythonBlock code={b.code} title={b.title} runnable={b.runnable !== false} note={b.note} />
     case 'viz': return <VizPlayer viz={b.viz} input={b.input as { array?: number[]; target?: number; n?: number } | undefined} caption={b.caption} />
     case 'quiz': return <QuizCard item={b.item} topic={topic} send={send} />
     case 'halving': return <Halving viz={b.viz} input={b.input as { array?: number[]; target?: number } | undefined} caption={b.caption} />
@@ -122,15 +125,79 @@ export function mainClassOf(code: string): string {
 }
 
 /** Plain words for a run's errors. */
-export function describeRun(r: RunResult): { kind: 'ok' | 'compile' | 'runtime' | 'time' | 'build'; text: string; help?: string; lines?: number[] } {
+export function describeRun(r: RunResult, lang: 'java' | 'python' = 'java'): { kind: 'ok' | 'compile' | 'runtime' | 'time' | 'build'; text: string; help?: string; lines?: number[] } {
   if (r.compileErrors?.length) return { kind: 'compile', text: r.compileErrors.map((e) => (e.line ? `Line ${e.line}: ${e.message}` : e.message)).join('\n'), lines: r.compileErrors.map((e) => e.line).filter(Boolean) }
   if (r.timedOut) return { kind: 'time', text: 'Stopped: it ran past the time limit. Look for a loop that never ends, or recursion with no base case.' }
   if (r.buildFailed) return { kind: 'build', text: r.crashed ?? 'Couldn’t build this program.' }
   if (r.crashed) {
+    if (lang === 'python') {
+      const line = Number(/\(line (\d+)\)$/.exec(r.crashed)?.[1] ?? 0)
+      return { kind: 'runtime', text: r.crashed, help: PY_ERROR_HELP[errorName(r.crashed)], lines: line ? [line] : undefined }
+    }
     const name = r.runner === 'browser' ? javaNameOfTrap(r.crashed) : r.crashed
     return { kind: 'runtime', text: name, help: ERROR_HELP[errorName(name)] }
   }
   return { kind: 'ok', text: '' }
+}
+
+// ---------- runnable Python ----------
+
+export function PythonBlock({ code: initial, title, runnable = true, note, minHeight }: { code: string; title?: string; runnable?: boolean; note?: string; minHeight?: number }) {
+  const [code, setCode] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<RunResult | null>(null)
+  const [stdin, setStdin] = useState('')
+  const [showInput, setShowInput] = useState(false)
+  const readsInput = /\binput\s*\(|sys\.stdin/.test(code)
+
+  useEffect(() => {
+    if (runnable) warmPython()
+  }, [runnable])
+
+  const run = async () => {
+    setBusy(true)
+    setResult(null)
+    setResult(await runPythonInBrowser(code, 5000, stdin))
+    setBusy(false)
+  }
+  const d = result ? describeRun(result, 'python') : null
+
+  return (
+    <section className="lc-java" aria-label={title ?? 'Python example'}>
+      <header>
+        <b>{title ?? 'Python'}</b>
+        {runnable && (
+          <span className="lc-java-actions">
+            {code !== initial && <button className="link-btn" onClick={() => { setCode(initial); setResult(null) }}>Reset</button>}
+            {readsInput && <button className="link-btn" onClick={() => setShowInput((s) => !s)}>{showInput ? 'Hide input' : 'Input'}</button>}
+            <button className="btn primary sm" onClick={() => void run()} disabled={busy}>
+              {busy ? 'Running…' : <><PlayIcon />Run</>}
+            </button>
+          </span>
+        )}
+      </header>
+      <JavaEditor lang="python" value={code} onChange={setCode} onRun={() => void run()} readOnly={!runnable} errorLines={d?.lines} label={title ?? 'Python code'} minHeight={minHeight} />
+      {showInput && (
+        <label className="lc-stdin">
+          <span>Program input (what input() reads, one line per call)</span>
+          <textarea value={stdin} onChange={(e) => setStdin(e.target.value)} rows={3} spellCheck={false} />
+        </label>
+      )}
+      {note && <p className="lc-java-note">{note}</p>}
+      {result && (
+        <div className={`lc-out ${d!.kind}`} aria-live="polite">
+          <div className="lc-out-head">
+            <b>{d!.kind === 'ok' ? 'Output' : d!.kind === 'compile' ? 'Syntax error' : d!.kind === 'time' ? 'Time limit' : 'Error'}</b>
+            <small>Python in your browser · {Math.round(result.ms)} ms</small>
+          </div>
+          {result.stdout && <pre>{result.stdout}</pre>}
+          {d!.kind !== 'ok' && <pre className="lc-out-err">{d!.text}</pre>}
+          {d!.help && <p className="lc-out-help">{d!.help}</p>}
+          {!result.stdout && d!.kind === 'ok' && <p className="lc-out-help">(No output.)</p>}
+        </div>
+      )}
+    </section>
+  )
 }
 
 export function JavaBlock({ code: initial, title, runnable = true, note, minHeight }: { code: string; title?: string; runnable?: boolean; note?: string; minHeight?: number }) {
@@ -203,23 +270,9 @@ export function JavaBlock({ code: initial, title, runnable = true, note, minHeig
 
 // ---------- quick checks ----------
 
-/** A stable shuffle (by the item id), so the order doesn't jump on each render. */
-function shuffled<T>(items: T[], seed: string): T[] {
-  let h = 2166136261
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  const out = [...items]
-  for (let i = out.length - 1; i > 0; i--) {
-    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0
-    const j = h % (i + 1)
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  // Never start in the correct order.
-  if (out.every((x, i) => x === items[i]) && out.length > 1) [out[0], out[1]] = [out[1], out[0]]
-  return out
-}
-
 export function QuizCard({ item, topic, send, onAnswer, number }: {
-  item: QuizItem
+  /** Ordering items arrive shuffled from the server; the answer isn't here at all. */
+  item: PublicQuizItem
   topic: string
   send?: Send
   /** Assessment mode: report the answer instead of grading it now. */
@@ -229,9 +282,8 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
   const [choice, setChoice] = useState<number | null>(null)
   const [multi, setMulti] = useState<Set<number>>(new Set())
   const [text, setText] = useState('')
-  const startOrder = useMemo(() => (item.kind === 'order' ? shuffled(item.items, item.id) : []), [item])
-  const [order, setOrder] = useState<string[]>(startOrder)
-  const [result, setResult] = useState<{ ok: boolean; why: string } | null>(null)
+  const [order, setOrder] = useState<string[]>(() => (item.kind === 'order' ? item.items : []))
+  const [result, setResult] = useState<{ ok: boolean; why: string; answer?: QuizAnswer } | null>(null)
   const [busy, setBusy] = useState(false)
   const collect = Boolean(onAnswer)
 
@@ -248,8 +300,8 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
     if (!send) return
     setBusy(true)
     try {
-      const r = await send<{ ok: boolean; why: string }>({ type: 'quiz', topic, item: item.id, answer: given === undefined ? answer() : given })
-      setResult({ ok: r.ok, why: r.why })
+      const r = await send<{ ok: boolean; why: string; answer?: QuizAnswer }>({ type: 'quiz', topic, item: item.id, answer: given === undefined ? answer() : given })
+      setResult({ ok: r.ok, why: r.why, answer: r.answer })
     } catch (e) {
       setResult({ ok: false, why: (e as Error).message })
     } finally {
@@ -274,10 +326,10 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
       {item.kind === 'choice' && (
         <div className="lc-opts" role="radiogroup">
           {item.options.map((o, i) => (
-            <label key={i} className={`lc-opt ${choice === i ? 'on' : ''} ${locked && i === item.answer && result?.ok ? 'correct' : ''} ${locked && choice === i && !result?.ok ? 'wrong' : ''}`}>
+            <label key={i} className={`lc-opt ${choice === i ? 'on' : ''} ${locked && i === choice && result?.ok ? 'correct' : ''} ${locked && choice === i && !result?.ok ? 'wrong' : ''}`}>
               {/* Picking an option is the answer: it's checked at once (the assessment collects instead). */}
               <input type="radio" name={item.id} checked={choice === i} onChange={() => { setChoice(i); setResult(null); if (!collect) void check(i) }} disabled={locked || busy} />
-              {locked && i === item.answer && result?.ok && <CheckIcon />}
+              {locked && i === choice && result?.ok && <CheckIcon />}
               <span>{o}</span>
             </label>
           ))}
@@ -286,7 +338,7 @@ export function QuizCard({ item, topic, send, onAnswer, number }: {
       {item.kind === 'multi' && (
         <div className="lc-opts">
           {item.options.map((o, i) => (
-            <label key={i} className={`lc-opt ${multi.has(i) ? 'on' : ''} ${locked && item.answers.includes(i) ? 'correct' : ''}`}>
+            <label key={i} className={`lc-opt ${multi.has(i) ? 'on' : ''} ${locked && Array.isArray(result?.answer) && (result.answer as number[]).includes(i) ? 'correct' : ''}`}>
               <input type="checkbox" checked={multi.has(i)} disabled={locked} onChange={() => {
                 const n = new Set(multi)
                 if (n.has(i)) n.delete(i)

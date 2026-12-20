@@ -12,6 +12,8 @@
  *              submissions (submissions count double). Weak below 60% after 3+
  *              attempts, strong from 85%.
  */
+import { shapeOf } from './stages'
+import type { Shaped } from './stages'
 import type { Difficulty, LearnCourse, StepId, Topic } from './types'
 import { STEP_IDS } from './types'
 
@@ -49,13 +51,14 @@ const DAY = 86_400_000
 const DIFF_ORDER: Difficulty[] = ['beginner', 'easy', 'medium', 'hard', 'advanced']
 export const diffRank = (d: Difficulty) => DIFF_ORDER.indexOf(d)
 
-/** The steps a topic actually has (problems and the assessment always count). */
-export function stepsOf(t: Topic): StepId[] {
-  return STEP_IDS.filter((s) => s === 'problems' || s === 'evaluate' || s === 'master' || (t.steps[s]?.length ?? 0) > 0)
+/** The steps a topic actually has (the assessment always counts; problems when it has some). */
+export function stepsOf(topic: Shaped): StepId[] {
+  const t = shapeOf(topic)
+  return STEP_IDS.filter((s) => (s === 'problems' ? t.problems > 0 : s === 'evaluate' || s === 'master' || t.has.includes(s)))
 }
 
 /** The teaching steps that must be finished (the problems and the assessment are judged on results). */
-export const teachingSteps = (t: Topic) => stepsOf(t).filter((s) => s !== 'problems' && s !== 'master')
+export const teachingSteps = (t: Shaped) => stepsOf(t).filter((s) => s !== 'problems' && s !== 'master')
 
 export interface Mastery {
   status: TopicStatus

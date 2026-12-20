@@ -194,6 +194,7 @@ export default function SignupPage() {
           {busy ? (upgrade ? 'Upgrading…' : 'Creating account…') : upgrade ? 'Upgrade & continue' : 'Create account'}
         </SubmitButton>
         {!upgrade && <AuthSwitch>Next, you’ll get a recovery code in case you ever forget your password.</AuthSwitch>}
+        <AuthSwitch>By creating an account you agree to the <Link href="/terms">Terms of service</Link> and the <Link href="/privacy">Privacy policy</Link>.</AuthSwitch>
       </form>
     </AuthLayout>
   )

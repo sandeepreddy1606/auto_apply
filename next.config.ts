@@ -17,6 +17,17 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     '*': ['./data/**/*', './.next/cache/**/*'],
   },
+
+  // The two reading-only courses became interactive courses under /learn,
+  // with the same lesson ids, so old links and bookmarks still land.
+  async redirects() {
+    return [
+      { source: '/courses/dsa', destination: '/learn/python-patterns', permanent: false },
+      { source: '/courses/dsa/:lesson', destination: '/learn/python-patterns/:lesson', permanent: false },
+      { source: '/courses/system-design', destination: '/learn/system-design', permanent: false },
+      { source: '/courses/system-design/:lesson', destination: '/learn/system-design/:lesson', permanent: false },
+    ]
+  },
 }
 
 export default nextConfig

@@ -7,4 +7,4 @@ npm-debug.log*
 # Not needed at runtime.
 extension
 tests
-scripts
+# (scripts/ stays: the build runs scripts/vision-assets.mjs, pyodide-assets.mjs and learn-export.ts.)

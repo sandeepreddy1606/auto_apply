@@ -27,6 +27,8 @@ ENV NODE_ENV=production \
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+# The courses, loaded into the database when the server starts (lib/server/startup.ts).
+COPY --from=builder /app/build ./build
 
 # Settings, login, resumes and the browser profile live on a mounted volume.
 RUN mkdir -p /data && chown -R node:node /data /app

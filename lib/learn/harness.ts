@@ -18,6 +18,11 @@ import type { JavaType, Problem, TestCase } from './types'
 
 export type Runner = 'browser' | 'jdk'
 
+/** What building a test program needs from a problem: its id, method, and which argument an in-place method changes. */
+export type RunnableProblem = Pick<Problem, 'id' | 'method' | 'inPlace'>
+/** A test's input. Running it doesn't need the expected output, and on Submit the browser doesn't have it. */
+export type TestInput = Pick<TestCase, 'args'>
+
 // ---------- Java literals from JSON ----------
 
 const jstr = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')}"`
@@ -242,7 +247,7 @@ export function normaliseUserCode(code: string): string {
 }
 
 /** Builds the program that runs `tests` against the learner's `code`. `marker` tags the result lines. */
-export function buildProgram(problem: Problem, code: string, tests: TestCase[], runner: Runner, marker: string): Program {
+export function buildProgram(problem: RunnableProblem, code: string, tests: readonly TestInput[], runner: Runner, marker: string): Program {
   const user = normaliseUserCode(code)
   const userLines = user.split('\n').length
   const defined = (name: string) => new RegExp(`\\bclass\\s+${name}\\b`).test(user)
@@ -392,7 +397,7 @@ export function same(problem: Pick<Problem, 'compare'>, got: unknown, expect: un
 // ---------- the verdict ----------
 
 /** Reads a run of `buildProgram`'s output and decides. */
-export function judge(problem: Problem, tests: TestCase[], marker: string, run: RunOutput): Judged {
+export function judge(problem: Pick<Problem, 'compare'>, tests: readonly { expect?: unknown }[], marker: string, run: RunOutput): Judged {
   const total = tests.length
   if (run.compileErrors?.length) {
     return {
@@ -403,6 +408,7 @@ export function judge(problem: Problem, tests: TestCase[], marker: string, run: 
   const cases: CaseResult[] = tests.map((_, index) => ({ index, status: 'not-run' }))
   if (run.buildFailed) return { verdict: 'internal', cases, passed: 0, total, output: '', message: run.crashed }
   const mine: string[] = []
+  const compile: { line: number; message: string }[] = []
   let started = -1
   let done = false
   for (const line of run.stdout.replace(/\r\n?/g, '\n').split('\n')) {
@@ -417,6 +423,13 @@ export function judge(problem: Problem, tests: TestCase[], marker: string, run: 
     }
     const kind = rest[0]
     const parts = rest.slice(2)
+    // The Python driver reports code that doesn't compile as "C line json".
+    if (kind === 'C') {
+      const sp0 = parts.indexOf(' ')
+      const msg = parseJson(parts.slice(sp0 + 1))
+      compile.push({ line: Number(parts.slice(0, sp0)) || 0, message: typeof msg === 'string' ? msg : String(msg) })
+      continue
+    }
     const sp = parts.indexOf(' ')
     const i = Number(sp < 0 ? parts : parts.slice(0, sp))
     if (!Number.isInteger(i) || i < 0 || i >= total) continue
@@ -430,6 +443,9 @@ export function judge(problem: Problem, tests: TestCase[], marker: string, run: 
     } else if (kind === 'E') {
       cases[i] = { index: i, status: 'error', error: parts.slice(sp + 1) }
     }
+  }
+  if (compile.length) {
+    return { verdict: 'compile', cases, passed: 0, total, output: mine.join('\n').trim(), message: compile.map((e) => `Line ${e.line}: ${e.message}`).join('\n') }
   }
   // The program stopped (a trap, a stack overflow, or the time limit) during the test it had started.
   if (!done && started >= 0 && cases[started].status === 'not-run') {

@@ -7,7 +7,8 @@
  */
 import { ArrowRightIcon, CheckIcon, ChevronLeft } from '@/components/Icons'
 import { topicsOf } from '@/lib/learn'
-import type { LearnCourse, LModule, Topic } from '@/lib/learn'
+import type { CourseLang } from '@/lib/learn'
+import type { CourseOutline, ModuleOutline, PublicTopic as Topic } from '@/lib/learn/public'
 import type { StageId } from '@/lib/learn/stages'
 
 import { readMinutes, sectionsOf } from './ReadStage'
@@ -16,8 +17,8 @@ import type { StageProps } from './shared'
 const WORDS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six']
 
 /** Minutes per stage: Read from its words, Quiz from its questions, the rest shared out of the topic's estimate. */
-export function stageMinutes(t: Topic, ids: StageId[]): Record<string, number> {
-  const read = ids.includes('read') ? readMinutes(sectionsOf(t)) : 0
+export function stageMinutes(t: Topic, ids: StageId[], lang: CourseLang = 'java'): Record<string, number> {
+  const read = ids.includes('read') ? readMinutes(sectionsOf(t, lang)) : 0
   const quiz = ids.includes('quiz') ? Math.max(2, Math.round(t.assessment.quiz.length * 0.8)) : 0
   const rest = Math.max(9, Math.round(t.minutes / 2) - read - quiz)
   const watch = ids.includes('watch') ? Math.max(3, Math.round(rest * 0.2)) : 0
@@ -26,16 +27,16 @@ export function stageMinutes(t: Topic, ids: StageId[]): Record<string, number> {
   return { read, watch, write, test, quiz }
 }
 
-function stageNote(t: Topic, id: StageId): string {
-  if (id === 'read') return 'The idea, with pictures'
-  if (id === 'watch') return 'Step through it and predict each move'
-  if (id === 'write') return 'Code it yourself in Java'
+function stageNote(t: Topic, id: StageId, lang: CourseLang = 'java'): string {
+  if (id === 'read') return lang === 'design' ? 'The idea and the trade-offs' : 'The idea, with pictures'
+  if (id === 'watch') return lang === 'design' ? 'Follow a request through the system' : 'Step through it and predict each move'
+  if (id === 'write') return lang === 'design' ? 'Design it yourself, then check it' : `Code it yourself in ${lang === 'python' ? 'Python' : 'Java'}`
   if (id === 'test') return `${t.problems.length} interview problem${t.problems.length === 1 ? '' : 's'}`
   return `${t.assessment.quiz.length} questions to lock it in`
 }
 
 /** Titles for topic ids, written or planned. */
-function titleOf(course: LearnCourse, id: string): string | null {
+function titleOf(course: CourseOutline, id: string): string | null {
   for (const p of course.parts) for (const m of p.modules) {
     const w = m.topics.find((x) => x.id === id)
     if (w) return w.title
@@ -45,7 +46,7 @@ function titleOf(course: LearnCourse, id: string): string | null {
   return null
 }
 
-function itemsOf(m: LModule) {
+function itemsOf(m: ModuleOutline) {
   const ids = (m.planned ?? []).map((p) => p.id)
   for (const t of m.topics) if (!ids.includes(t.id)) ids.push(t.id)
   return ids
@@ -55,7 +56,7 @@ export default function Intro({ t, course, s, go, done, leave, stages }: StagePr
   const ref = topicsOf(course).find((r) => r.topic.id === t.id)!
   const order = itemsOf(ref.module)
   const n = order.indexOf(t.id) + 1
-  const mins = stageMinutes(t, stages.map((x) => x.id))
+  const mins = stageMinutes(t, stages.map((x) => x.id), course.lang)
   const total = stages.reduce((a, x) => a + (mins[x.id] ?? 0), 0)
   const first = stages.find((x) => !done(x.id)) ?? stages[0]
   const started = stages.some((x) => done(x.id))
@@ -94,7 +95,7 @@ export default function Intro({ t, course, s, go, done, leave, stages }: StagePr
                   <button className={`${st.id === first.id && !d ? 'next' : ''} ${d ? 'done' : ''}`} onClick={() => go(st.id)}>
                     <small>Step {i + 1}{d ? ' · done' : ''}</small>
                     <b>{st.label}</b>
-                    <span>{stageNote(t, st.id)}</span>
+                    <span>{stageNote(t, st.id, course.lang)}</span>
                     <em>{mins[st.id]} min</em>
                   </button>
                 </li>

@@ -10,13 +10,13 @@
 import { ArrowRightIcon, CheckIcon, ChevronLeft, TargetIcon } from '@/components/Icons'
 import { useNavigate } from '@/components/Navigation'
 import { topicsOf } from '@/lib/learn'
-import type { LModule } from '@/lib/learn'
+import type { ModuleOutline } from '@/lib/learn/public'
 
 import { DIFF_LABEL } from './shared'
 import type { StageProps } from './shared'
 
 
-function itemsOf(m: LModule) {
+function itemsOf(m: ModuleOutline) {
   const byId = new Map(m.topics.map((t) => [t.id, t]))
   const out = (m.planned ?? []).map((p) => ({ id: p.id, title: byId.get(p.id)?.title ?? p.title, written: byId.has(p.id) }))
   for (const t of m.topics) if (!out.some((x) => x.id === t.id)) out.push({ id: t.id, title: t.title, written: true })

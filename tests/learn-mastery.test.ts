@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, describe, test } from 'node:test'
+import { after, before, describe, test } from 'node:test'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoapply-learn-'))
 process.env.AUTO_APPLY_DATA_DIR = tmpDir
@@ -18,7 +18,14 @@ delete process.env.AUTO_APPLY_MULTI_USER
 const m = await import('../lib/learn/mastery.ts')
 const store = await import('../lib/learn/store.ts')
 const learn = await import('../lib/learn/index.ts')
+const { findSourceCourse, SOURCE_COURSES } = await import('../lib/learn/source.ts')
+const { seedCourses } = await import('../lib/learn/catalog.ts')
 const { runAs } = await import('../lib/server/tenant.ts')
+
+// The store reads courses from the database, as the app does.
+before(async () => {
+  await seedCourses(SOURCE_COURSES)
+})
 
 after(() => {
   try {
@@ -28,7 +35,7 @@ after(() => {
   }
 })
 
-const course = learn.findLearnCourse('dsa-java')!
+const course = findSourceCourse('dsa-java')!
 const topic = learn.findTopic(course, 'binary-search')!.topic
 type Attempt = import('../lib/learn/mastery.ts').Attempt
 const at = (min: number) => new Date(Date.parse('2026-12-01T10:00:00Z') + min * 60_000).toISOString()
@@ -36,6 +43,15 @@ const solve = (itemId: string, over: Partial<Attempt> = {}): Attempt => ({
   topicId: topic.id, kind: 'problem', itemId, ok: true, hints: 0, revealed: false, concepts: ['binary-search'], difficulty: 'easy', at: at(1), ...over,
 })
 const allSteps = m.teachingSteps(topic)
+
+/** What a submission sends: the program's result lines for every test (expected values, unless `wrongAt`). */
+const MARK = '@@test-marker-1@@'
+type P = import('../lib/learn/types.ts').Problem
+const submission = (id: string, { wrongAt = -1, hints = 0, day }: { wrongAt?: number; hints?: number; day?: string } = {}) => {
+  const p = topic.problems.find((x) => x.id === id) as P
+  const lines = p.tests.flatMap((t, i) => [`${MARK} S ${i}`, `${MARK} R ${i} 1 ${JSON.stringify(i === wrongAt ? 'not it' : t.expect)}`])
+  return { type: 'problem' as const, topic: topic.id, problem: id, marker: MARK, run: { stdout: [...lines, `${MARK} D`].join('\n') }, hints, ...(day ? { day } : {}) }
+}
 const row = (over: Partial<import('../lib/learn/mastery.ts').TopicRow> = {}) => ({
   topicId: topic.id, steps: [], quizBest: null, masteredAt: null, reviewStep: 0, nextReviewAt: null, lastSeenAt: null, ...over,
 })
@@ -149,9 +165,17 @@ describe('the store', () => {
     const a = await store.record('dsa-java', { type: 'assessment', topic: topic.id, answers, day: '2026-12-02' })
     assert.equal(a.score, 1)
 
-    const fail = await store.record('dsa-java', { type: 'problem', topic: topic.id, problem: 'bs-insert', verdict: 'accepted', passed: 7, total: 8, hints: 0, revealed: false })
+    // The server judges the output itself: one wrong hidden answer and it isn't accepted.
+    const last = topic.problems.find((x) => x.id === 'bs-insert')!.tests.length - 1
+    const fail = await store.record('dsa-java', submission('bs-insert', { wrongAt: last }))
     assert.equal(fail.ok, false, 'accepted only when every test passed')
-    for (const id of ['bs-insert', 'bs-range']) await store.record('dsa-java', { type: 'problem', topic: topic.id, problem: id, verdict: 'accepted', passed: 9, total: 9, hints: 1, revealed: false, day: '2026-12-02' })
+    const failed = (fail.judged as { verdict: string; failed?: { index: number; expect: unknown } })
+    assert.equal(failed.verdict, 'wrong')
+    assert.equal(failed.failed?.index, last, 'the first failing test is shown, with its expected output')
+    for (const id of ['bs-insert', 'bs-range']) {
+      const ok = await store.record('dsa-java', submission(id, { hints: 1, day: '2026-12-02' }))
+      assert.equal(ok.ok, true)
+    }
 
     s = await store.summary('dsa-java', '2026-12-02')
     assert.equal(s.topics[topic.id].status, 'mastered')
@@ -169,8 +193,33 @@ describe('the store', () => {
   test('unknown topics, questions and problems are refused', async () => {
     await assert.rejects(store.record('dsa-java', { type: 'step', topic: 'nope', step: 'understand' }), /No such topic/)
     await assert.rejects(store.record('dsa-java', { type: 'quiz', topic: topic.id, item: 'made-up', answer: 1 }), /No such question/)
-    await assert.rejects(store.record('dsa-java', { type: 'problem', topic: topic.id, problem: 'made-up', verdict: 'accepted', passed: 1, total: 1, hints: 0, revealed: false }), /No such problem/)
+    await assert.rejects(store.record('dsa-java', { ...submission('bs-insert'), problem: 'made-up' }), /No such problem/)
+    await assert.rejects(store.record('dsa-java', { ...submission('bs-insert'), marker: 'nope' }), /Run the tests/)
     await assert.rejects(store.summary('no-course'), /No such course/)
+  })
+
+  test('an assessment question is checked without being recorded', async () => {
+    await runAs(3, async () => {
+      const q = topic.assessment.quiz[0]
+      const right = q.kind === 'choice' ? q.answer : q.kind === 'multi' ? q.answers : q.kind === 'output' ? q.answer : q.items
+      const r = await store.record('dsa-java', { type: 'check', topic: topic.id, item: q.id, answer: right })
+      assert.equal(r.ok, true)
+      assert.deepEqual(r.answer, right)
+      assert.ok(String(r.why).length > 10)
+      assert.equal((await store.summary('dsa-java', '2026-12-02')).stats.attempts, 0)
+      await assert.rejects(store.record('dsa-java', { type: 'check', topic: topic.id, item: 'bs-p-1', answer: 0 }), /No such question/, 'only assessment questions')
+    })
+  })
+
+  test('a problem solved after opening its solution counts as solved, not solved without help', async () => {
+    await runAs(4, async () => {
+      await store.markRevealed('dsa-java', 'bs-insert')
+      await store.record('dsa-java', submission('bs-insert'))
+      await store.record('dsa-java', submission('bs-range'))
+      const s = await store.summary('dsa-java', '2026-12-02')
+      assert.deepEqual([...s.topics[topic.id].solved].sort(), ['bs-insert', 'bs-range'])
+      assert.deepEqual(s.topics[topic.id].solvedHonestly, ['bs-range'])
+    })
   })
 
   test('active time adds up per day, capped per report', async () => {
